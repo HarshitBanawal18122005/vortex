@@ -62,10 +62,11 @@ const vertexShader = /* glsl */ `
 
 const fragmentShader = /* glsl */ `
   ${spriteGlsl}
+  uniform float uFade;
   varying vec3 vColor;
   varying float vAlpha;
   void main() {
-    gl_FragColor = vec4(safeColor(vColor * spriteMask() * vAlpha), 1.0);
+    gl_FragColor = vec4(safeColor(vColor * spriteMask() * vAlpha * uFade), 1.0);
   }
 `;
 
@@ -80,6 +81,7 @@ export class Comets {
       uScale: { value: 500 },
       uSize: { value: 0.1 },
       uMouth: mouth,
+      uFade: { value: 1 },
       uTrailLen: { value: TRAIL_LEN },
       uSprite: { value: glowTexture() },
     };

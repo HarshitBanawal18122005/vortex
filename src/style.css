@@ -36,18 +36,14 @@ input, textarea { font: inherit; color: inherit; }
 .spacer { flex: 1; }
 
 #scene { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
-#flash {
-  --flash: 255, 255, 255;
-  position: fixed; inset: 0; pointer-events: none; opacity: 0; z-index: 5;
-  background: radial-gradient(circle at 50% 50%, #fff 0%, rgba(var(--flash), 0.95) 35%, rgba(var(--flash), 0.75) 100%);
-}
 
 /* ============================================================ chrome */
 .brand {
   position: fixed; z-index: 3;
   top: calc(var(--sat) + 20px); left: calc(var(--sal) + 22px);
   font-size: 12px; font-weight: 600; letter-spacing: 0.42em;
-  color: rgba(255, 255, 255, 0.85); pointer-events: none; user-select: none;
+  color: rgba(255, 255, 255, 0.85); user-select: none; -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
   transition: opacity .5s;
 }
 .brand span { margin-left: 0.55em; color: rgba(255, 255, 255, 0.4); font-weight: 400; }

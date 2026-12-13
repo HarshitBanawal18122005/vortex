@@ -11,16 +11,24 @@ npm run build      # production build in dist/
 npm run preview    # serve dist/ at http://localhost:4173 (service worker active)
 ```
 
-Debug URL flags: `?fps` (frame counter), `?dpr=1` (fix resolution), `?n=8000`
-(streak count), `?nobloom`.
+Frame counter: press **F** (desktop) or tap the IDEA VORTEX logo three times
+(phone). Debug URL flags: `?fps` (counter on at start), `?q=0..5` (fix the
+quality level), `?dpr=1` (fix resolution), `?n=8000` (streak count), `?nobloom`.
 
 ## Screens
 
 1. **Tornado (home)**: GPU streak tornado. Type an idea and press Enter: the text
    flies in as a glowing streak and becomes a comet orbiting inside the funnel.
    The tornado grows slightly brighter and larger as ideas accumulate.
-2. **Wormhole**: *Enter* spins the vortex up, dives into the white-hot tip, then
-   flashes into a twisting rainbow tunnel that forks into two portals:
+   Cursor / finger: streaks are pushed away around it (~120 px) and spring back;
+   fast moves drag a swirl through the funnel; a click / tap sends a shockwave
+   (a bright ring ripples out, streaks scatter and reform); resting on the tip
+   spins the tornado a little faster and brightens the core.
+2. **Wormhole**: *Enter* (~2.5 s, no flash or blank frame): the vortex spins up,
+   the camera swoops over the mouth and plunges down the funnel, the walls
+   stream past as speed lines (motion blur from the camera's velocity), with a
+   little shake and a widening FOV; the tip's light then opens into a twisting
+   rainbow tunnel (both scenes render during the cross-fade), which forks into two portals:
    **Ideas** (cyan) and **Learning Vault** (amber). Tap a portal or label, or use
    ←/→ (or 1/2). Esc goes back.
 3. **Ideas**: floating glowing cards, colour-matched to their orbit in the
@@ -34,18 +42,25 @@ tunnel to the tornado.
 
 ## Rendering
 
-- Every tornado particle is a tapered ribbon of 7 curved segments, computed
-  entirely in the vertex shader (`src/tornado.js`). The CPU only updates a few
-  uniforms per frame. Angular speed is ω ∝ 1/radius, so streaks wrap the narrow
-  tip as rings and sweep slowly across the wide mouth.
-- Kinds: funnel body, bright tilted mouth rim, red/orange base disk.
-- `UnrealBloomPass` (strength 1.2, threshold 0.1) over the whole scene. Its
-  `radius` is 0 with explicit per-mip weights, because a radius of 0.5 gives
-  the widest blur levels full weight and fogs the background. A black-level
-  pass then clamps the remaining haze so the background stays pure `#000`.
-- Adaptive resolution: if the frame rate stays under ~52 fps the pixel ratio
-  steps down. Bloom always runs at half resolution. Behind the Ideas/Vault
-  screens the starfield renders at half rate.
+- Every tornado particle is a tapered, hair-thin ribbon of 12 segments,
+  computed entirely in the vertex shader (`src/tornado.js`); 24k streaks on a
+  laptop, 12k on a phone. Kinds: fibres (with subtle bundles), mouth rim, tip sparks.
+- Interaction is also done in the vertex shader: the pointer position, the
+  repulsion spring, the last 4 wake points (position + decaying velocity) and
+  2 shockwaves (centre, age) are uniforms (`src/interact.js` keeps them up to
+  date in O(1) per frame). When nothing is happening the shader skips it.
+- `UnrealBloomPass` (strength 1.1, threshold 0.35, radius 0 with explicit
+  per-mip weights) keeps single fibres crisp while dense areas glow; a
+  black-level pass keeps the background pure `#000`. Bloom strength is eased
+  down during the dive so the frame never blows out.
+- No frame cap: `requestAnimationFrame` runs at the display's refresh rate
+  (120/144 Hz included). No per-particle JS and no allocations in the frame loop.
+- Adaptive quality (6 levels: streak count, pixel ratio, bloom resolution):
+  under ~57 fps (60 Hz screen) for a second, step down; with visible headroom
+  on a fast screen, or after a long stable spell at full refresh, step back up.
+  A step up that fails is not retried for a while (the wait doubles each time).
+  Particles are shuffled in the buffer, so drawing fewer keeps the same mix,
+  and brightness is compensated.
 
 ## Learning Vault security
 
@@ -93,7 +108,8 @@ backup import.
 ```
 src/
   main.js          renderer, post-processing, state machine, transitions
-  tornado.js       GPU streak tornado
+  tornado.js       GPU streak tornado (incl. pointer field, motion blur)
+  interact.js      pointer / touch state -> tornado uniforms
   comets.js        stored ideas orbiting inside the funnel
   flight.js        fly-in animation for a newly dropped idea
   funnel.js        shared funnel math + palette (GLSL and JS)

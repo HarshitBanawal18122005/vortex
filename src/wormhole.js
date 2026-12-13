@@ -31,6 +31,7 @@ const tubeFrag = /* glsl */ `
   uniform float uFade;
   uniform float uFork;
   uniform float uSpeed;
+  uniform float uOpen;
   varying vec3 vPos;
   const float TAU = 6.28318530718;
 
@@ -67,6 +68,10 @@ const tubeFrag = /* glsl */ `
     float vis = smoothstep(0.0, 4.0, depth) * (1.0 - smoothstep(40.0, 80.0, depth));
     // at the fork the walls dissolve beyond the portals
     vis *= 1.0 - uFork * (0.7 + 0.3 * smoothstep(3.0, 7.0, depth));
+    // opening: the far end (screen centre) appears first, then the walls rush outward.
+    // 2.4/front is the reveal's radius on screen: grow it linearly with uOpen.
+    float front = 2.4 / (0.05 + 1.25 * uOpen) - 1.0;
+    vis *= smoothstep(front, front + 6.0, depth);
     gl_FragColor = vec4(c * vis * uFade, 1.0);
   }
 `;
@@ -106,6 +111,7 @@ const portalFrag = /* glsl */ `
 const linesVert = /* glsl */ `
   uniform float uTravel;
   uniform float uSpeed;
+  uniform float uOpen;
   attribute vec3 aSeed;     // x: angle, y: radius, z: offset
   attribute float aEnd;     // 0 head, 1 tail
   varying float vA;
@@ -120,7 +126,8 @@ const linesVert = /* glsl */ `
     z -= aEnd * len;
     vec3 pos = vec3(cos(aSeed.x) * aSeed.y, sin(aSeed.x) * aSeed.y, z);
     gl_Position = projectionMatrix * modelViewMatrix * vec4(pos, 1.0);
-    vA = (1.0 - aEnd) * smoothstep(-span, -span + 20.0, z) * (1.0 - smoothstep(-1.0, 2.0, z));
+    float front = 2.4 / (0.05 + 1.25 * uOpen) - 1.0;
+    vA = (1.0 - aEnd) * smoothstep(-span, -span + 20.0, z) * (1.0 - smoothstep(-1.0, 2.0, z)) * smoothstep(front, front + 6.0, -z);
     vCol = mix(vec3(1.0), rainbow(fract(aSeed.x / 6.2831 + aSeed.z)), 0.5);
   }
 `;
@@ -139,7 +146,7 @@ export class Wormhole {
     this.targetSpeed = 0;
 
     this.tubeUniforms = {
-      uTime: { value: 0 }, uTravel: { value: 0 }, uFade: { value: 0 }, uFork: { value: 0 }, uSpeed: { value: 0 },
+      uTime: { value: 0 }, uTravel: { value: 0 }, uFade: { value: 0 }, uFork: { value: 0 }, uSpeed: { value: 0 }, uOpen: { value: 1 },
     };
     const tubeGeo = new THREE.CylinderGeometry(2.4, 2.4, 90, 64, 1, true);
     tubeGeo.rotateX(Math.PI / 2);
@@ -167,7 +174,7 @@ export class Wormhole {
     lg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(lines * 2 * 3), 3));
     lg.setAttribute('aSeed', new THREE.BufferAttribute(seeds, 3));
     lg.setAttribute('aEnd', new THREE.BufferAttribute(ends, 1));
-    this.lineUniforms = { uTravel: { value: 0 }, uSpeed: { value: 0 }, uFade: this.tubeUniforms.uFade };
+    this.lineUniforms = { uTravel: { value: 0 }, uSpeed: { value: 0 }, uFade: this.tubeUniforms.uFade, uOpen: this.tubeUniforms.uOpen };
     this.lines = new THREE.LineSegments(lg, new THREE.ShaderMaterial({
       uniforms: this.lineUniforms, vertexShader: linesVert, fragmentShader: linesFrag,
       transparent: true, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending,
@@ -188,9 +195,15 @@ export class Wormhole {
       mesh.position.set(def.x, 0, PORTAL_Z);
       mesh.renderOrder = 2;
       this.group.add(mesh);
-      return { ...def, mesh, uniforms, hover: 0, targetHover: 0, baseScale: 1 };
+      return { ...def, mesh, uniforms, hover: 0, targetHover: 0, baseScale: 1, alpha: 1 };
     });
+    this.meshes = this.portals.map((p) => p.mesh);
+    this.raycaster = new THREE.Raycaster();
+    this.hits = [];
   }
+
+  set open(v) { this.tubeUniforms.uOpen.value = v; }
+  get open() { return this.tubeUniforms.uOpen.value; }
 
   set fade(v) { this.tubeUniforms.uFade.value = v; }
   get fade() { return this.tubeUniforms.uFade.value; }
@@ -220,10 +233,11 @@ export class Wormhole {
     this.tubeUniforms.uSpeed.value = s;
     this.lineUniforms.uTravel.value = this.travel;
     this.lineUniforms.uSpeed.value = s;
-    for (const p of this.portals) {
+    for (let i = 0; i < this.portals.length; i++) {
+      const p = this.portals[i];
       p.hover += (p.targetHover - p.hover) * Math.min(1, dt * 8);
       p.uniforms.uHover.value = p.hover;
-      p.uniforms.uAlpha.value = this.fork * this.fade;
+      p.uniforms.uAlpha.value = this.fork * this.fade * p.alpha;
       p.mesh.quaternion.copy(camera.quaternion);   // always face the viewer
       const pulse = 1 + 0.03 * Math.sin(time * 3 + p.x);
       p.mesh.scale.setScalar((p.baseScale || 1) * pulse * (1 + 0.12 * p.hover));
@@ -232,9 +246,12 @@ export class Wormhole {
 
   /** Returns the portal key under a screen point, or null. */
   pick(ndc, camera) {
-    const ray = new THREE.Raycaster();
-    ray.setFromCamera(ndc, camera);
-    const hit = ray.intersectObjects(this.portals.map((p) => p.mesh))[0];
-    return hit ? this.portals.find((p) => p.mesh === hit.object).key : null;
+    this.raycaster.setFromCamera(ndc, camera);
+    this.hits.length = 0;
+    this.raycaster.intersectObjects(this.meshes, false, this.hits);
+    if (!this.hits.length) return null;
+    const obj = this.hits[0].object;
+    for (let i = 0; i < this.portals.length; i++) if (this.portals[i].mesh === obj) return this.portals[i].key;
+    return null;
   }
 }
