@@ -45,6 +45,9 @@ export function icon(name) {
     download: 'M12 4v11M7 10l5 5 5-5M5 20h14',
     upload: 'M12 20V9M7 14l5-5 5 5M5 4h14',
     key: 'M14 10a4 4 0 1 0-4 4l1 0 2 2h2v2h2v2h3v-3l-6-6z',
+    graph: 'M4 7a2 2 0 1 0 4 0a2 2 0 1 0-4 0M16 7a2 2 0 1 0 4 0a2 2 0 1 0-4 0M10 18a2 2 0 1 0 4 0a2 2 0 1 0-4 0M8 7h8M7 8.8l4 7.4M17 8.8l-4 7.4',
+    cards: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
+    check: 'M5 12.5l4.5 4.5L19 7.5',
   };
   const ns = 'http://www.w3.org/2000/svg';
   const svg = document.createElementNS(ns, 'svg');
@@ -79,14 +82,17 @@ export function dialog({ title, message, fields = [], confirm = 'OK', danger = f
     const inputs = fields.map((f) => h('input', {
       class: 'field', name: f.name, type: f.type || 'text', placeholder: f.placeholder || '',
       autocomplete: f.autocomplete || 'off', 'aria-label': f.label || f.placeholder,
+      maxlength: f.maxlength, value: f.value,
     }));
+    const chipRows = fields.map((f, i) => (f.suggestions ? h('div', { class: 'dialog-chips' }, f.suggestions.map((sg) =>
+      h('button', { class: 'chip', type: 'button', text: sg, onclick: () => { inputs[i].value = sg; inputs[i].focus(); } }))) : null));
     const error = h('p', { class: 'dialog-error', role: 'alert' });
     const ok = h('button', { class: `btn ${danger ? 'danger' : 'primary'}`, type: 'submit', text: confirm });
     const cancel = h('button', { class: 'btn ghost', type: 'button', text: 'Cancel' });
     const form = h('form', { class: 'dialog', role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
       h('h2', { text: title }),
       message ? h('p', { class: 'dialog-msg', text: message }) : null,
-      ...fields.map((f, i) => h('label', { class: 'dialog-field' }, f.label ? h('span', { text: f.label }) : null, inputs[i])),
+      ...fields.map((f, i) => h('label', { class: 'dialog-field' }, f.label ? h('span', { text: f.label }) : null, inputs[i], chipRows[i])),
       error,
       h('div', { class: 'dialog-actions' }, cancel, ok));
     const wrap = h('div', { class: 'dialog-wrap' }, form);
@@ -111,7 +117,7 @@ export function dialog({ title, message, fields = [], confirm = 'OK', danger = f
     });
     document.addEventListener('keydown', onKey, true);
     document.body.append(wrap);
-    requestAnimationFrame(() => { wrap.classList.add('show'); (inputs[0] || ok).focus(); });
+    requestAnimationFrame(() => { wrap.classList.add('show'); const f = inputs[0] || ok; f.focus(); f.select?.(); });
   });
 }
 
@@ -129,5 +135,6 @@ export function debounce(fn, ms) {
   let t;
   const d = (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); };
   d.flush = (...a) => { clearTimeout(t); fn(...a); };
+  d.cancel = () => clearTimeout(t);
   return d;
 }

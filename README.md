@@ -37,8 +37,42 @@ quality level), `?dpr=1` (fix resolution), `?n=8000` (streak count), `?nobloom`.
    title, Markdown notes, tags, date and links; search, tag filter, list or
    weekly timeline; encrypted `.vault` backup export/import; change passcode.
 
+5. **Brain map** (graph button in the Ideas or Vault top bar, or **M**): the
+   cards recede while the camera flies in; every entry is a glowing node (ideas
+   cyan, learnings amber, size grows with its number of connections) and every
+   connection a glowing thread with light pulses travelling along it. Nodes
+   float gently and the force-directed layout settles in a Web Worker.
+   Hover a node: its connections light up and everything else dims. Click / tap
+   a node to open its card over the map. Drag to rotate, scroll or pinch to
+   zoom, *Find in map* flies the camera to a node. Esc / back returns to the cards.
+
 Back (button, Esc, or the Android/browser back gesture) flies out through the
 tunnel to the tornado.
+
+## Connections
+
+- Every idea and learning card has a **Connected to** section: *Connect* opens a
+  search / select list (tap entries to link or unlink) with an optional label
+  (*related, inspired by, uses, builds on, part of* or your own).
+- Typing `[[` in notes opens an autocomplete; picking an entry inserts
+  `[[Title]]` and links it. In vault notes the preview renders `[[Title]]` as a
+  link that opens that entry.
+- Links are two-way: both cards list each other (a label shows `←` on the far
+  end); click a row to jump to it, click the label to edit it, × to unlink.
+- **Security**: idea ↔ idea links are stored like ideas (plain IndexedDB store
+  `links`). Any link that touches a learning is stored **inside the vault**,
+  encrypted like an entry (`vaultLinks`: `{ id, iv, ct }`, both endpoints and
+  the label inside `ct`), and exists in memory only while the vault is
+  unlocked. Locked, learnings and their threads vanish from the cards and the
+  map. Idea notes are plain text, so their `[[` autocomplete offers ideas
+  only: a learning's title is never written outside the vault (link learnings
+  from an idea with *Connect*, which is encrypted). Encrypted links are
+  included in `.vault` backups and re-encrypted on passcode change.
+- Performance: one InstancedMesh for all nodes, one geometry for all threads,
+  one Points draw for the pulses; node positions live in a float texture, so
+  layout updates never rewrite the thread buffers. The Barnes-Hut layout runs
+  in a worker and stops when it has settled. `?graph=1500` shows a synthetic
+  1,500-node map (not saved) to check the frame rate.
 
 ## Rendering
 
@@ -71,10 +105,10 @@ tunnel to the tornado.
 | Integrity | GCM auth tag; the record id is bound as additional authenticated data |
 | Key handling | `CryptoKey` is created **non-extractable** and kept in memory only |
 | Never stored | the passcode, the key, or any plaintext |
-| At rest (IndexedDB) | `vault`: `{ id, iv, ct }` only (title, notes, tags, date, links, timestamps are all inside `ct`). `vaultMeta`: KDF params + salt + an encrypted verifier |
+| At rest (IndexedDB) | `vault`: `{ id, iv, ct }` only (title, notes, tags, date, links, timestamps are all inside `ct`). `vaultLinks`: `{ id, iv, ct }` connections involving a learning. `vaultMeta`: KDF params + salt + an encrypted verifier |
 | Passcode check | decrypting the verifier; a wrong passcode fails GCM authentication |
 | Guessing | PBKDF2 cost plus an increasing delay after 3 wrong attempts (2 s → 60 s) |
-| Auto-lock | after **5 minutes** without interaction in the vault, and on demand. Locking drops the key and every decrypted entry from memory and the DOM |
+| Auto-lock | after **5 minutes** without any interaction in the app (learnings can also be open over the Ideas space or the brain map), and on demand. Locking drops the key and every decrypted entry from memory and the DOM |
 | Backup | `.vault` file = the ciphertext records + KDF params + verifier. Importing asks for the backup's passcode, decrypts, re-encrypts under the current key, and merges (newer `updatedAt` wins) |
 | Forgotten passcode | unrecoverable by design. "Erase vault" wipes it so you can start over |
 
@@ -116,8 +150,11 @@ src/
   wormhole.js      tunnel, speed lines, fork portals
   space.js         starfield behind the Ideas/Vault screens
   ideas.js         ideas store
+  links.js         connections (plain idea links + encrypted vault links)
+  nav.js           open any entry's card from anywhere
+  map/             brain map: renderer, force layout (+ worker), view / controls
   db.js            IndexedDB layer (with in-memory fallback)
-  ui/              shared DOM helpers, Ideas screen
+  ui/              shared DOM helpers, Ideas screen, linking UI (connect.js)
   vault/           crypto, encrypted store, markdown renderer, Vault screen
   sound.js         optional synthesized sound (off by default)
   pwa.js           service worker registration + install button

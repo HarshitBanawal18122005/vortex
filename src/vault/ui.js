@@ -4,6 +4,9 @@ import * as store from './store.js';
 import { cryptoAvailable } from './crypto.js';
 import { isPersistent } from '../db.js';
 import { sound } from '../sound.js';
+import * as links from '../links.js';
+import { registerEditor, openEntry } from '../nav.js';
+import { createConnections, attachMentions } from '../ui/connect.js';
 
 const IDLE_MS = 5 * 60 * 1000;
 const MIN_PASS = 6;
@@ -13,7 +16,7 @@ const MIN_PASS = 6;
  * entries with markdown notes, tags, links, search, tag filter, list and
  * weekly timeline views, encrypted .vault backup export / import.
  */
-export function createVaultScreen({ onBack }) {
+export function createVaultScreen({ onBack, onMap }) {
   let view = 'list';
   try { view = localStorage.getItem('iv-vault-view') || 'list'; } catch { /* ignore */ }
   let tagFilter = null;
@@ -112,6 +115,7 @@ export function createVaultScreen({ onBack }) {
   // ---------------- main content ----------------
   const search = h('input', { class: 'search-input', type: 'search', placeholder: 'Search the vault', 'aria-label': 'Search vault', autocomplete: 'off', enterkeyhint: 'search' });
   const back = h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Back to the vortex', title: 'Back' }, icon('back'));
+  const mapBtn = h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Brain map', title: 'Brain map (M)' }, icon('graph'));
   const lockBtn = h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Lock vault', title: 'Lock' }, icon('lock'));
   const menuBtn = h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'More', 'aria-haspopup': 'menu', 'aria-expanded': 'false' }, icon('more'));
   const fileInput = h('input', { type: 'file', accept: '.vault,application/json', hidden: true });
@@ -137,12 +141,14 @@ export function createVaultScreen({ onBack }) {
     h('header', { class: 'topbar' },
       back,
       h('label', { class: 'search' }, icon('search'), search),
-      lockBtn,
+      mapBtn, lockBtn,
       h('div', { class: 'menu-anchor' }, menuBtn, menu)),
     scroll, fileInput);
 
+  // the editor sheet lives on <body>: it also opens over the brain map
   const editor = createEntryEditor();
-  const el = h('section', { id: 'vault', class: 'screen vault-screen', hidden: true, 'aria-label': 'Learning Vault' }, lockEl, contentEl, editor.el);
+  document.body.append(editor.el);
+  const el = h('section', { id: 'vault', class: 'screen vault-screen', hidden: true, 'aria-label': 'Learning Vault' }, lockEl, contentEl);
 
   function menuItem(ic, label, fn) {
     const b = h('button', { class: 'menu-item', role: 'menuitem', type: 'button' }, icon(ic), h('span', { text: label }));
@@ -158,6 +164,7 @@ export function createVaultScreen({ onBack }) {
   document.addEventListener('pointerdown', (e) => { if (!menu.hidden && !menu.contains(e.target) && e.target !== menuBtn) closeMenu(); });
 
   back.addEventListener('click', () => onBack());
+  mapBtn.addEventListener('click', () => onMap());
   lockBtn.addEventListener('click', () => lockNow());
   search.addEventListener('input', () => render());
   viewList.addEventListener('click', () => setView('list'));
@@ -200,14 +207,16 @@ export function createVaultScreen({ onBack }) {
   }
 
   function entryRow(e) {
+    const conns = links.countOf(links.learnKey(e.id));
     const row = h('button', { class: 'entry', type: 'button' },
       h('span', { class: 'entry-top' },
         h('span', { class: 'entry-title', text: e.title || 'Untitled' }),
         h('span', { class: 'entry-date', text: formatDate(parseLocalDate(e.date)) })),
       e.notes ? h('span', { class: 'entry-notes', text: markdownToText(e.notes) }) : null,
-      (e.tags.length || e.links.length) ? h('span', { class: 'entry-meta' },
+      (e.tags.length || e.links.length || conns) ? h('span', { class: 'entry-meta' },
         ...e.tags.map((t) => h('span', { class: 'tag', text: `#${t}` })),
-        e.links.length ? h('span', { class: 'entry-links' }, icon('link'), h('span', { text: String(e.links.length) })) : null) : null);
+        e.links.length ? h('span', { class: 'entry-links', title: 'Web links' }, icon('link'), h('span', { text: String(e.links.length) })) : null,
+        conns ? h('span', { class: 'entry-links', title: 'Connections' }, icon('graph'), h('span', { text: String(conns) })) : null) : null);
     row.addEventListener('click', () => editor.open(e, false));
     return row;
   }
@@ -277,6 +286,7 @@ export function createVaultScreen({ onBack }) {
   }
 
   store.onChange(() => { if (store.isUnlocked() && !contentEl.hidden) render(); });
+  links.onChange(() => { if (store.isUnlocked() && !contentEl.hidden && !el.hidden) render(); });
 
   function showContent() {
     lockEl.classList.add('gone');
@@ -306,8 +316,10 @@ export function createVaultScreen({ onBack }) {
   }
 
   // ---------------- auto-lock after 5 min idle ----------------
+  // Any activity in the app counts (learnings also open over the Ideas space
+  // and the brain map); 5 minutes without any input locks the vault.
   const touch = () => { lastActivity = Date.now(); };
-  ['pointerdown', 'keydown', 'input', 'wheel', 'touchstart', 'scroll'].forEach((ev) => el.addEventListener(ev, touch, { passive: true, capture: true }));
+  ['pointerdown', 'keydown', 'input', 'wheel', 'touchstart', 'scroll'].forEach((ev) => document.addEventListener(ev, touch, { passive: true, capture: true }));
   const checkIdle = () => {
     if (store.isUnlocked() && Date.now() - lastActivity > IDLE_MS) lockNow('Vault locked after 5 minutes of inactivity');
   };
@@ -350,7 +362,7 @@ export function createVaultScreen({ onBack }) {
         }
       },
     });
-    if (ok && result) toast(`Imported ${result.added} new, ${result.updated} updated${result.skipped ? `, ${result.skipped} unchanged` : ''}`);
+    if (ok && result) toast(`Imported ${result.added} new, ${result.updated} updated${result.skipped ? `, ${result.skipped} unchanged` : ''}${result.links ? `, ${result.links} connections` : ''}`);
   }
 
   async function changePasscode() {
@@ -437,6 +449,7 @@ function createEntryEditor() {
   const done = h('button', { class: 'btn primary', type: 'button', text: 'Done' });
   const close = h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Close' }, icon('close'));
   const status = h('span', { class: 'ed-meta' });
+  const conns = createConnections({ getKey: () => (entry ? links.learnKey(entry.id) : null), ensureSaved, kind: 'learning' });
 
   const panel = h('div', { class: 'sheet vault-sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Vault entry' },
     h('div', { class: 'sheet-head' }, status, close),
@@ -446,7 +459,7 @@ function createEntryEditor() {
     h('div', { class: 'ed-row top' }, h('label', { class: 'ed-label', text: 'Links' }),
       h('div', { class: 'links' }, linkList, h('div', { class: 'link-add' }, linkInput, linkAdd))),
     h('div', { class: 'ed-notes-head' }, h('div', { class: 'segmented small', role: 'group', 'aria-label': 'Notes mode' }, tabWrite, tabPreview)),
-    notes, preview,
+    notes, preview, conns.el,
     h('div', { class: 'sheet-actions' }, del, h('span', { class: 'spacer' }), done));
   const el = h('div', { class: 'sheet-wrap', hidden: true }, panel);
 
@@ -464,12 +477,33 @@ function createEntryEditor() {
   }, 500);
 
   const change = () => { dirty = true; status.textContent = 'Saving…'; persist(); };
+
+  // A link needs both ends to exist: a brand-new entry is saved first.
+  async function ensureSaved() {
+    if (!entry || (!isNew && !dirty)) return;
+    persist.cancel();
+    dirty = false;
+    await store.save(entry);
+    if (isNew) { isNew = false; del.querySelector('span').textContent = 'Delete'; }
+    status.textContent = 'Saved · encrypted';
+  }
   const fit = () => { title.style.height = 'auto'; title.style.height = `${title.scrollHeight}px`; };
 
   title.addEventListener('input', () => { entry.title = title.value.trim(); fit(); change(); });
   title.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); notes.focus(); } });
   date.addEventListener('change', () => { if (date.value) { entry.date = date.value; change(); } });
   notes.addEventListener('input', () => { entry.notes = notes.value; change(); });
+  // vault notes are encrypted, so [[ may link (and name) ideas and learnings
+  attachMentions(notes, { getKey: () => (entry ? links.learnKey(entry.id) : null), ensureSaved, allowLearnings: () => true });
+  preview.addEventListener('click', (e) => {
+    const w = e.target.closest('.wikilink');
+    if (!w || !entry) return;
+    const want = (w.dataset.title || '').trim().toLowerCase();
+    const mine = links.linksOf(links.learnKey(entry.id)).find((x) => x.entry && x.entry.title.toLowerCase() === want);
+    const any = mine ? null : links.allEntries().find((x) => x.title.toLowerCase() === want);
+    if (mine || any) openEntry(mine ? mine.other : any.key);
+    else toast(`No entry called “${w.dataset.title}”`);
+  });
 
   function renderTags() {
     tagList.replaceChildren(...entry.tags.map((t) => {
@@ -564,6 +598,7 @@ function createEntryEditor() {
       del.querySelector('span').textContent = fresh ? 'Discard' : 'Delete';
       el.hidden = false;
       api.isOpen = true;
+      conns.show();
       requestAnimationFrame(() => { el.classList.add('show'); fit(); });
       if (fresh) setTimeout(() => title.focus({ preventScroll: true }), 60);
     },
@@ -576,10 +611,17 @@ function createEntryEditor() {
         if (!(isNew && empty) && dirty) persist.flush();
       }
       entry = null;
+      conns.hide();
       api.isOpen = false;
       el.classList.remove('show');
       setTimeout(() => { if (!api.isOpen) el.hidden = true; }, 250);
     },
   };
+  registerEditor('v', api, (id) => {
+    const e = store.isUnlocked() && store.getEntry(id);
+    if (!e) return false;
+    api.open(e, false);
+    return true;
+  });
   return api;
 }

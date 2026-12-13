@@ -17,6 +17,9 @@ function inline(text) {
   // text is already escaped
   const codes = [];
   let s = text.replace(/`([^`]+)`/g, (_, c) => { codes.push(c); return `\u0000${codes.length - 1}\u0000`; });
+  // [[Entry title]] links to another entry; kept aside so no other rule touches it
+  const wikis = [];
+  s = s.replace(/\[\[([^[\]\n\u0000]{1,200})\]\]/g, (_, t) => { wikis.push(t); return `\u0001${wikis.length - 1}\u0001`; });
   s = s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (m, label, url) => {
     const safe = safeUrl(url.replace(/&amp;/g, '&'));
     return safe ? `<a href="${escapeHtml(safe)}" target="_blank" rel="noopener noreferrer">${label}</a>` : m;
@@ -28,6 +31,7 @@ function inline(text) {
   s = s.replace(/(^|[^\w])_([^_\s][^_]*)_(?=[^\w]|$)/g, '$1<em>$2</em>');
   s = s.replace(/~~([^~]+)~~/g, '<del>$1</del>');
   s = s.replace(/\u0000(\d+)\u0000/g, (_, i) => `<code>${codes[+i]}</code>`);
+  s = s.replace(/\u0001(\d+)\u0001/g, (_, i) => `<a class="wikilink" role="link" tabindex="0" data-title="${wikis[+i]}">${wikis[+i]}</a>`);
   return s;
 }
 
@@ -89,6 +93,7 @@ export function renderMarkdown(src) {
 export function markdownToText(src, max = 160) {
   const t = (src || '')
     .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/\[\[([^\]\n]+)\]\]/g, '$1')
     .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
     .replace(/[#>*_`~-]+/g, ' ')
     .replace(/\s+/g, ' ')

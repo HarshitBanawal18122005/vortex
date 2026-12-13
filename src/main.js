@@ -15,6 +15,10 @@ import { Interaction } from './interact.js';
 import { loadIdeas, addIdea, allIdeas, onIdeasChange } from './ideas.js';
 import { createIdeasScreen } from './ui/ideas.js';
 import { createVaultScreen } from './vault/ui.js';
+import { createMapView, MAP_FOV } from './map/view.js';
+import { loadLinks } from './links.js';
+import { anyEditorOpen, closeEditors } from './nav.js';
+import { isPickerOpen, closePicker } from './ui/connect.js';
 import { icon, toast } from './ui/common.js';
 import { sound } from './sound.js';
 import { setupPWA } from './pwa.js';
@@ -91,6 +95,12 @@ if (!params.has('nobloom')) composer.addPass(bloom);
 const overlayPass = new RenderPass(overlayScene, camera);
 overlayPass.clear = false;
 composer.addPass(overlayPass);
+// the brain map also draws after the bloom, with its own soft glow
+const mapScene = new THREE.Scene();
+const mapPass = new RenderPass(mapScene, vcam);
+mapPass.clear = false;
+mapPass.enabled = false;
+composer.addPass(mapPass);
 composer.addPass(new ShaderPass({
   uniforms: { tDiffuse: { value: null }, uFloor: { value: 0.03 } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
@@ -205,9 +215,12 @@ const forkBtns = PORTALS.map((p) => {
   return b;
 });
 
-const ideasScreen = createIdeasScreen({ onBack: () => goHome() });
-const vaultScreen = createVaultScreen({ onBack: () => goHome() });
-document.body.append(ideasScreen.el, vaultScreen.el);
+const ideasScreen = createIdeasScreen({ onBack: () => goHome(), onMap: () => enterMap() });
+const vaultScreen = createVaultScreen({ onBack: () => goHome(), onMap: () => enterMap() });
+const mapView = createMapView({ canvas, camera: vcam, onBack: () => exitMap() });
+mapScene.add(mapView.group);
+document.body.append(ideasScreen.el, vaultScreen.el, mapView.el);
+if (params.has('graph')) mapView.setDemo(Math.min(20000, Number(params.get('graph')) || 1200));
 
 // sound toggle
 const soundBtn = $('#sound');
@@ -300,12 +313,15 @@ function finishFlights() {
 
 // ============================================================ state machine
 //  home -> dive -> tunnel -> fork -> steer -> ideas|vault -> back -> emerge -> home
+//  ideas|vault -> mapIn -> map -> mapOut -> ideas|vault
 let mode = 'home';
 let mt = 0;                 // time in current mode
 let chosen = null;
 let portalHover = null;
 const steerFrom = new THREE.Vector3();
-const TUNNEL = 1.3, STEER = 1.1, BACK = 0.9, EMERGE = 2.3;
+const TUNNEL = 1.3, STEER = 1.1, BACK = 0.9, EMERGE = 2.3, MAP_IN = 1.6, MAP_OUT = 1.0;
+let mapFrom = 'ideas';
+let mapPending = false;
 
 const homePos = new THREE.Vector3();
 const homeLook = new THREE.Vector3(0.45, -2.6, 0);
@@ -318,7 +334,7 @@ const camPrev = new THREE.Vector3();
 const camVel = new THREE.Vector3();
 const camInst = new THREE.Vector3();
 const tipNdc = new THREE.Vector3();
-const STABLE_MODES = new Set(['home', 'tunnel', 'fork', 'ideas', 'vault']);
+const STABLE_MODES = new Set(['home', 'tunnel', 'fork', 'ideas', 'vault', 'map']);
 let settleTimer = 1;        // adaptive quality ignores the first moments of a mode
 let tipHover = 0;
 let rollEnd = 0;
@@ -454,14 +470,44 @@ function goHome() {
   if (history.state?.iv) history.back();
 }
 
-// Android back button / browser back: leave the space instead of the app
+// ---- brain map: a fly-in from the cards view, and back out to it
+async function enterMap() {
+  if ((mode !== 'ideas' && mode !== 'vault') || mapPending) return;
+  mapPending = true;
+  mapFrom = mode;
+  closePicker();
+  closeEditors();
+  if (mode === 'ideas') ideasScreen.hide(); else vaultScreen.hide();
+  history.pushState({ iv: 'map' }, '');
+  sound.portal();
+  setMode('mapIn');
+  await mapView.enter();
+  mapPending = false;
+  mt = 0;
+}
+
+function exitMap(fromHistory = false) {
+  if (mode !== 'map' && mode !== 'mapIn') return;
+  closePicker();
+  closeEditors();
+  mapView.beginExit();
+  setMode('mapOut');
+  sound.dive();
+  if (!fromHistory && history.state?.iv === 'map') history.back();
+}
+
+// Android back button / browser back: leave the map / the space instead of the app
 window.addEventListener('popstate', () => {
-  if (mode === 'ideas' || mode === 'vault') goHome();
+  if (mode === 'map' || mode === 'mapIn') exitMap(true);
+  else if (mode === 'ideas' || mode === 'vault') goHome();
 });
 
 window.addEventListener('keydown', (e) => {
   const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName) || document.activeElement?.isContentEditable;
   if (e.key === 'Escape') {
+    if (isPickerOpen()) return;                       // the picker closes itself
+    if (anyEditorOpen()) { closeEditors(); return; }
+    if (mode === 'map' || mode === 'mapIn') { if (!typing) exitMap(); else document.activeElement.blur(); return; }
     if (mode === 'ideas' && ideasScreen.editing) ideasScreen.closeEditor();
     else if (mode === 'vault' && vaultScreen.editing) vaultScreen.closeEditor();
     else if (['ideas', 'vault', 'fork', 'tunnel'].includes(mode)) goHome();
@@ -470,6 +516,11 @@ window.addEventListener('keydown', (e) => {
   }
   if (!typing && (e.key === 'f' || e.key === 'F') && !e.ctrlKey && !e.metaKey && !e.altKey) {
     toggleFps();
+    return;
+  }
+  if (!typing && (e.key === 'm' || e.key === 'M') && !e.ctrlKey && !e.metaKey && !e.altKey && !anyEditorOpen() && !isPickerOpen() && !document.querySelector('.dialog-wrap')) {
+    if (mode === 'ideas' || mode === 'vault') enterMap();
+    else if (mode === 'map') exitMap();
     return;
   }
   if (mode === 'fork' || mode === 'tunnel') {
@@ -487,8 +538,11 @@ canvas.addEventListener('click', (e) => {
 });
 
 function arrive(key) {
-  setMode(key);
   history.pushState({ iv: key }, '');
+  showScreen(key);
+}
+function showScreen(key) {
+  setMode(key);
   if (key === 'ideas') ideasScreen.show(); else vaultScreen.show();
 }
 
@@ -611,9 +665,46 @@ function update(dt) {
     case 'ideas':
     case 'vault': {
       showVortex = false; showVoidScene = true;
-      space.fade = Math.min(mode === 'vault' ? 0.55 : 1, space.fade + dt * 1.2);
+      { const target = mode === 'vault' ? 0.55 : 1; space.fade += Math.sign(target - space.fade) * Math.min(Math.abs(target - space.fade), dt * 1.2); }
       vcam.position.set(0, 0, 0);
       vcam.rotation.set(-pointer.y * 0.04, -pointer.x * 0.06, 0);
+      break;
+    }
+    case 'mapIn': {
+      // the cards recede while the camera flies in to the map; nodes ignite
+      // from the centre out and threads grow between them
+      const k = mapPending ? 0 : Math.min(1, mt / MAP_IN);
+      showVortex = false; showVoidScene = true;
+      if (!mapPending) {
+        setVoidFov(lerp(62, MAP_FOV, easeOut(k)) + 9 * Math.sin(Math.PI * k));
+        mapView.flyIn(k);
+      }
+      space.group.position.copy(vcam.position);      // stars as a far backdrop: only rotation shows
+      space.fade += (0.75 - space.fade) * Math.min(1, dt * 3);
+      if (k >= 1) { setMode('map'); mapView.showUI(); }
+      break;
+    }
+    case 'map': {
+      showVortex = false; showVoidScene = true;
+      setVoidFov(MAP_FOV);
+      space.group.position.copy(vcam.position);
+      space.fade += (0.75 - space.fade) * Math.min(1, dt * 3);
+      break;
+    }
+    case 'mapOut': {
+      const k = Math.min(1, mt / MAP_OUT);
+      showVortex = false; showVoidScene = true;
+      mapView.flyOut(k);
+      setVoidFov(lerp(MAP_FOV, 62, ease(k)) + 6 * Math.sin(Math.PI * k));
+      space.group.position.copy(vcam.position);
+      if (k >= 1) {
+        mapView.finishExit();
+        vcam.position.set(0, 0, 0);
+        vcam.rotation.set(0, 0, 0);
+        space.group.position.set(0, 0, 0);
+        setVoidFov(62);
+        showScreen(mapFrom);
+      }
       break;
     }
     case 'back': {
@@ -682,6 +773,7 @@ function update(dt) {
   overlayPass.enabled = showVortex;
   voidPass.enabled = showVoidScene;
   voidPass.clear = !showVortex;
+  mapPass.enabled = showVoidScene && mapView.group.visible;
 
   // fork labels follow their portals on screen
   const showFork = mode === 'fork' || (mode === 'tunnel' && wormhole.fork > 0.6);
@@ -832,6 +924,7 @@ function tick(dt) {
   if (showVoidScene) {
     wormhole.update(dt, time, vcam);
     space.update(dt, time, vPxPerUnit);
+    if (mapView.group.visible) mapView.update(dt, time, vPxPerUnit / dpr, isMobile ? 2.5 : 4, dpr);
   }
 }
 
@@ -851,6 +944,7 @@ setMode('home');
 settleTimer = 1.5;          // let shaders compile before judging the frame rate
 if (qLevel !== TOP) applyQuality(qLevel);
 loadIdeas().then(() => syncComets(true)).catch((e) => console.error(e));
+loadLinks().catch((e) => console.error(e));
 requestAnimationFrame(frame);
 setupPWA();
 if (reducedMotion) document.documentElement.classList.add('reduce-motion');
@@ -866,5 +960,6 @@ window.__vortex = {
     for (let i = 0; i < n; i++) tick(1 / fps);
     composer.render();
   },
-  startDive, choose, goHome,
+  startDive, choose, goHome, enterMap, exitMap, mapView,
+  mapDemo(n) { mapView.setDemo(n); },
 };

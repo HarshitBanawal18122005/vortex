@@ -5,12 +5,14 @@
 //   ideas      – plain idea records
 //   vault      – Learning Vault entries, ciphertext only: { id, iv, ct }
 //   vaultMeta  – KDF salt/params + an encrypted verifier (never the passcode or key)
+//   links      – connections between two ideas (plain, like the ideas themselves)
+//   vaultLinks – connections that involve a vault entry, ciphertext only: { id, iv, ct }
 
 const DB_NAME = 'idea-vortex';
-const VERSION = 2;
+const VERSION = 3;
 let dbPromise = null;
 let useMemory = false;
-const memory = { ideas: new Map(), vault: new Map(), vaultMeta: new Map() };
+const memory = { ideas: new Map(), vault: new Map(), vaultMeta: new Map(), links: new Map(), vaultLinks: new Map() };
 
 function open() {
   if (dbPromise) return dbPromise;
@@ -22,6 +24,8 @@ function open() {
       if (!db.objectStoreNames.contains('ideas')) db.createObjectStore('ideas', { keyPath: 'id' });
       if (!db.objectStoreNames.contains('vault')) db.createObjectStore('vault', { keyPath: 'id' });
       if (!db.objectStoreNames.contains('vaultMeta')) db.createObjectStore('vaultMeta', { keyPath: 'id' });
+      if (!db.objectStoreNames.contains('links')) db.createObjectStore('links', { keyPath: 'id' });
+      if (!db.objectStoreNames.contains('vaultLinks')) db.createObjectStore('vaultLinks', { keyPath: 'id' });
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
@@ -66,6 +70,13 @@ export async function putMany(store, values) {
   const db = await open();
   if (useMemory) { values.forEach((v) => memory[store].set(v.id, structuredClone(v))); return; }
   await run(db, store, 'readwrite', (s) => { values.forEach((v) => s.put(v)); return null; });
+}
+
+export async function removeMany(store, ids) {
+  if (!ids.length) return;
+  const db = await open();
+  if (useMemory) { ids.forEach((id) => memory[store].delete(id)); return; }
+  await run(db, store, 'readwrite', (s) => { ids.forEach((id) => s.delete(id)); return null; });
 }
 
 export async function remove(store, id) {
