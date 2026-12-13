@@ -19,10 +19,10 @@ const vert = /* glsl */ `
     p.x += sin(uTime * 0.4 + s * 30.0) * 0.25;
     vec4 mv = modelViewMatrix * vec4(p, 1.0);
     gl_Position = projectionMatrix * mv;
-    gl_PointSize = clamp((0.035 + 0.06 * pow(fract(s * 13.0), 4.0)) * uScale / -mv.z, 1.5, 14.0);
-    vCol = fract(s * 5.0) < 0.6 ? vec3(0.45, 1.0, 0.35) : vec3(1.0);
+    gl_PointSize = clamp((0.012 + 0.016 * pow(fract(s * 13.0), 4.0)) * uScale / -mv.z, 1.0, 2.6);
+    vCol = fract(s * 5.0) < 0.65 ? vec3(0.35, 1.0, 0.3) : vec3(0.8, 0.9, 0.85);
     float tw = 0.55 + 0.45 * sin(uTime * (1.0 + 2.0 * fract(s * 11.0)) + s * 50.0);
-    vA = tw * smoothstep(0.5, 2.0, -mv.z);
+    vA = tw * smoothstep(0.5, 2.0, -mv.z) * (0.35 + 0.65 * fract(s * 17.0));
   }
 `;
 const frag = /* glsl */ `
@@ -31,7 +31,7 @@ const frag = /* glsl */ `
   varying vec3 vCol;
   varying float vA;
   void main() {
-    gl_FragColor = vec4(safeColor(vCol * spriteMask() * vA * uFade * 1.3), 1.0);
+    gl_FragColor = vec4(safeColor(vCol * spriteMask() * vA * uFade * 0.8), 1.0);
   }
 `;
 
@@ -39,10 +39,10 @@ export class Dust {
   constructor({ count = 900 } = {}) {
     const d = new Float32Array(count * 4);
     for (let i = 0; i < count; i++) {
-      const near = Math.random() < 0.25;
-      const r = near ? 3 + Math.random() * 6 : 1 + Math.random() * 9;
+      const near = Math.random() < 0.12;
+      const r = near ? 3 + Math.random() * 6 : 2 + Math.random() * 12;
       const a = Math.random() * Math.PI * 2;
-      d.set([Math.cos(a) * r + 1, (Math.random() - 0.5) * 14, Math.sin(a) * r + (near ? 5 : 0), Math.random()], i * 4);
+      d.set([Math.cos(a) * r + 1, (Math.random() - 0.5) * 18, Math.sin(a) * r + (near ? 5 : 0), Math.random()], i * 4);
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(count * 3), 3));

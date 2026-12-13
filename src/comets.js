@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { glowTexture, spriteGlsl } from './glow.js';
-import { glsl as funnelGlsl, BOTTOM, HEIGHT, funnelRadius, funnelCenter, funnelOmega } from './funnel.js';
+import { glsl as funnelGlsl, BOTTOM, HEIGHT, ZQ, mouth, funnelRadius, funnelCenter, funnelOmega } from './funnel.js';
 
 /*
  * Every stored idea orbits inside the tornado as a bright comet streak.
@@ -43,7 +43,7 @@ const vertexShader = /* glsl */ `
 
     float grow = 1.0 + 0.14 * uGrow;
     float r = funnelRadius(tb) * grow * ${ORBIT_SCALE.toFixed(3)};
-    vec3 pos = funnelCenter(tb, sampleTime) + vec3(cos(angle) * r, ${BOTTOM.toFixed(3)} + ${HEIGHT.toFixed(3)} * tb * grow, sin(angle) * r);
+    vec3 pos = funnelCenter(tb, sampleTime) + vec3(cos(angle) * r, ${BOTTOM.toFixed(3)} + ${HEIGHT.toFixed(3)} * tb * grow, sin(angle) * r * ZQ);
 
     vec4 mv = modelViewMatrix * vec4(pos, 1.0);
     gl_Position = projectionMatrix * mv;
@@ -52,7 +52,7 @@ const vertexShader = /* glsl */ `
     gl_PointSize = uSize * (0.35 + 0.65 * (1.0 - aTrail) + 0.8 * head) * uScale / -mv.z;
 
     vec3 col = palette(t);
-    vColor = mix(col, vec3(1.0), 0.15 + 0.65 * head) * (2.2 + 1.5 * head);
+    vColor = mix(col, vec3(1.0), 0.1 + 0.35 * head) * (2.2 + 1.2 * head);
 
     // appear smoothly, and let the tail grow out from the head after birth
     float born = smoothstep(birth, birth + 0.3, uTime) * smoothstep(birth, birth + 0.25, sampleTime);
@@ -78,7 +78,8 @@ export class Comets {
       uTime: { value: 0 },
       uGrow: { value: 0 },
       uScale: { value: 500 },
-      uSize: { value: 0.16 },
+      uSize: { value: 0.1 },
+      uMouth: mouth,
       uTrailLen: { value: TRAIL_LEN },
       uSprite: { value: glowTexture() },
     };
@@ -147,7 +148,7 @@ export class Comets {
     return out.set(
       this._center.x + Math.cos(angle) * r,
       BOTTOM + HEIGHT * t * g,
-      this._center.z + Math.sin(angle) * r
+      this._center.z + Math.sin(angle) * r * ZQ
     );
   }
 

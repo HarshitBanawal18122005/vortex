@@ -10,7 +10,7 @@ import { Flight } from './flight.js';
 import { Wormhole, PORTALS, PORTAL_Z } from './wormhole.js';
 import { Space } from './space.js';
 import { Dust } from './dust.js';
-import { BOTTOM, funnelCenter } from './funnel.js';
+import { BOTTOM, funnelCenter, mouth } from './funnel.js';
 import { loadIdeas, addIdea, allIdeas, onIdeasChange } from './ideas.js';
 import { createIdeasScreen } from './ui/ideas.js';
 import { createVaultScreen } from './vault/ui.js';
@@ -45,7 +45,7 @@ const camera = new THREE.PerspectiveCamera(50, 1, 0.05, 200);
 const vortexScene = new THREE.Scene();
 const voidScene = new THREE.Scene();
 
-const tornado = new Tornado({ count: Number(params.get('n')) || (isMobile ? 7000 : 16000) });
+const tornado = new Tornado({ count: Number(params.get('n')) || (isMobile ? 12000 : 24000) });
 const comets = new Comets();
 vortexScene.add(tornado.group);
 // Small point sprites (idea comets, fly-ins, dust) are drawn AFTER the bloom:
@@ -55,7 +55,7 @@ const overlayScene = new THREE.Scene();
 const overlayGroup = new THREE.Group();      // mirrors tornado.group's transform
 overlayGroup.add(comets.points);
 overlayScene.add(overlayGroup);
-const dust = new Dust({ count: isMobile ? 500 : 900 });
+const dust = new Dust({ count: isMobile ? 350 : 600 });
 overlayScene.add(dust.points);
 
 const wormhole = new Wormhole({ lines: isMobile ? 300 : 500 });
@@ -68,8 +68,9 @@ const renderPass = new RenderPass(vortexScene, camera);
 composer.addPass(renderPass);
 // radius 0 + explicit per-mip weights: a tight glow on every streak without
 // the wide-mip haze that would grey out the black background
-const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 1.5, 0, 0.1);
-bloom.compositeMaterial.uniforms.bloomFactors.value = [1.0, 0.5, 0.22, 0.08, 0.02];
+// threshold 0.35: hair-thin fibres stay crisp, only dense/hot areas (edges, tip, rim) glow
+const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 1.1, 0, 0.35);
+bloom.compositeMaterial.uniforms.bloomFactors.value = [1.0, 0.5, 0.2, 0.06, 0.0];
 if (!params.has('nobloom')) composer.addPass(bloom);
 const overlayPass = new RenderPass(overlayScene, camera);
 overlayPass.clear = false;
@@ -84,14 +85,15 @@ composer.addPass(new OutputPass());
 // ============================================================ sizing
 let baseDist = 14;
 let pxPerUnit = 800;
-let fov = 50;
+const HOME_FOV = 36;   // narrow lens: less perspective ballooning of the wide mouth
+let fov = HOME_FOV;
 function setFov(f) {
   fov = f;
   camera.fov = f;
   camera.updateProjectionMatrix();
   const h = window.innerHeight * dpr;
   pxPerUnit = h / (2 * Math.tan(THREE.MathUtils.degToRad(f) / 2));
-  tornado.setViewport(pxPerUnit, window.innerWidth * dpr, h);
+  tornado.setViewport(pxPerUnit, window.innerWidth * dpr, h, dpr);
 }
 function resize() {
   const w = window.innerWidth, h = window.innerHeight;
@@ -101,11 +103,19 @@ function resize() {
   composer.setSize(w, h);
   bloom.resolution.set(Math.round(w * dpr * 0.5), Math.round(h * dpr * 0.5));
   camera.aspect = w / h;
-  const vFov = THREE.MathUtils.degToRad(50);
-  const hFov = 2 * Math.atan(Math.tan(vFov / 2) * camera.aspect);
-  // big and close: ~9.5 units of height visible so the flaring mouth overflows
-  // the screen, ~5.4 units of width on narrow portrait screens
-  baseDist = Math.max(8.8 / 2 / Math.tan(vFov / 2), 5.4 / 2 / Math.tan(hFov / 2));
+  const vFov = THREE.MathUtils.degToRad(HOME_FOV);
+  // the whole funnel fills the height: tip just above the input, mouth at the top edge
+  const visH = 19;
+  baseDist = visH / 2 / Math.tan(vFov / 2);
+  // mouth width follows the screen: ~75% of the width on desktop, overflowing on phones
+  const visW = visH * camera.aspect;
+  const k = THREE.MathUtils.smoothstep(camera.aspect, 0.6, 1.3);
+  const R = THREE.MathUtils.clamp(visW * THREE.MathUtils.lerp(0.62, 0.38, k), 3.6, 10);
+  mouth.value = R - 0.34;
+  // the tip burst was tuned at the old, closer framing: keep its on-screen size
+  const t25 = Math.tan(THREE.MathUtils.degToRad(25));
+  const oldVisH = 2 * t25 * Math.max(8.8 / 2 / t25, 5.4 / 2 / (t25 * camera.aspect));
+  tornado.setTipScale(visH / oldVisH);
   setFov(fov);
   wormhole.layout(camera);
 }
@@ -263,10 +273,9 @@ function tipPosition(out) {
 
 function homePose() {
   const bob = Math.sin(time * 0.3) * 0.15;
-  // landscape screens show less height around the tip: aim a little lower
-  const lookY = camera.aspect > 1 ? -3.4 : -2.6;
-  homeLook.y = lookY;
-  homePos.set(0.45 + pointer.x * 1.2, lookY - 1.0 + bob - pointer.y * 0.8, baseDist);
+  const lookY = -0.6;
+  homeLook.set(0.08 * mouth.value, lookY, 0);
+  homePos.set(homeLook.x + pointer.x * 1.2, lookY + 1.4 + bob - pointer.y * 0.8, baseDist);
 }
 
 enterBtn.addEventListener('click', () => startDive());
@@ -368,7 +377,7 @@ function update(dt) {
         lerp(homePos.z, tipWorld.z + 0.4, d)
       );
       camera.lookAt(lookTmp);
-      setFov(lerp(50, 100, easeIn(k)));
+      setFov(lerp(HOME_FOV, 100, easeIn(k)));
       flash = smooth(k, 0.55, 1.0); flashDriven = true;
       if (k >= 1) {
         enterVoid();
@@ -461,8 +470,8 @@ function update(dt) {
         lerp(homePos.z, tipWorld.z + 0.4, d)
       );
       camera.lookAt(lookTmp);
-      setFov(lerp(50, 100, d * d));
-      if (k >= 1) { setFov(50); setMode('home'); }
+      setFov(lerp(HOME_FOV, 100, d * d));
+      if (k >= 1) { setFov(HOME_FOV); setMode('home'); }
       break;
     }
   }

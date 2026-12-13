@@ -15,23 +15,32 @@ export const OMEGA = 0.45;       // slow rotation of the whole rope
 export const TWIST = 4.6;        // winding along the length (~1.3 turns tip to mouth)
 export const K = 3.0;
 export const TILT = 0.0;
+export const ZQ = 0.6;           // depth squash: keeps the huge mouth from ballooning in perspective
+export const BEND = 0.42;         // horizontal bend of the horn, as a fraction of the mouth radius
+
+// Mouth size is set per screen (wide on desktop, overflowing on phones).
+// Shared uniform object: every shader that includes the funnel GLSL uses it.
+export const mouth = { value: 8.0 };
 
 export const glsl = /* glsl */ `
   const float RISE = ${RISE.toFixed(4)};
   const float OMEGA = ${OMEGA.toFixed(4)};
   const float TWIST = ${TWIST.toFixed(4)};
   const float KK = ${K.toFixed(4)};
+  const float ZQ = ${ZQ.toFixed(4)};
+  uniform float uMouth;
   float funnelF(float t) { float a = 1.0 - t; return t + KK * (1.0 - a * a * a * a) / 4.0; }
-  float funnelRadius(float t) { return 0.05 + 0.6 * t + 6.5 * pow(t, 2.6); }
+  float funnelRadius(float t) { return 0.04 + 0.3 * t + uMouth * pow(t, 1.6); }
   // orbit speed for idea comets (faster near the tip)
   float funnelOmega(float t) { float a = 1.0 - t; return 0.7 + 2.2 * a * a; }
   vec3 funnelCenter(float t, float time) {
     // a curved horn: the upper body bends and flares out to the right, swaying slowly
-    float sway = sin(time * 0.32 + t * 2.2) * 0.32 * t + sin(time * 0.85 + t * 5.0) * 0.1 * (1.0 - t);
+    float m = uMouth / 8.0;
+    float sway = (sin(time * 0.32 + t * 2.2) * 0.45 * t * m + sin(time * 0.85 + t * 5.0) * 0.1 * (1.0 - t));
     return vec3(
-      2.5 * pow(t, 2.2) + sway,
+      ${BEND.toFixed(3)} * uMouth * pow(t, 2.2) + sway,
       0.0,
-      0.6 * t * t + cos(time * 0.27 + t * 2.0) * 0.3 * t
+      (0.6 * t * t + cos(time * 0.27 + t * 2.0) * 0.3 * t) * m
     );
   }
   vec3 palette(float t) {
@@ -49,14 +58,15 @@ export const glsl = /* glsl */ `
   }
 `;
 
-export function funnelRadius(t) { return 0.05 + 0.6 * t + 6.5 * Math.pow(t, 2.6); }
+export function funnelRadius(t) { return 0.04 + 0.3 * t + mouth.value * Math.pow(t, 1.6); }
 export function funnelOmega(t) { const a = 1 - t; return 0.7 + 2.2 * a * a; }
 
 export function funnelCenter(t, time, out) {
-  const sway = Math.sin(time * 0.32 + t * 2.2) * 0.32 * t + Math.sin(time * 0.85 + t * 5.0) * 0.1 * (1 - t);
-  out.x = 2.5 * Math.pow(t, 2.2) + sway;
+  const m = mouth.value / 8;
+  const sway = Math.sin(time * 0.32 + t * 2.2) * 0.45 * t * m + Math.sin(time * 0.85 + t * 5.0) * 0.1 * (1 - t);
+  out.x = BEND * mouth.value * Math.pow(t, 2.2) + sway;
   out.y = 0;
-  out.z = 0.6 * t * t + Math.cos(time * 0.27 + t * 2.0) * 0.3 * t;
+  out.z = (0.6 * t * t + Math.cos(time * 0.27 + t * 2.0) * 0.3 * t) * m;
   return out;
 }
 

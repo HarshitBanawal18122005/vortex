@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { glsl as funnelGlsl, BOTTOM, HEIGHT, TILT, funnelCenter } from './funnel.js';
+import { glsl as funnelGlsl, BOTTOM, HEIGHT, TILT, mouth, funnelCenter } from './funnel.js';
 import { glowTexture } from './glow.js';
 
 /*
@@ -13,13 +13,14 @@ import { glowTexture } from './glow.js';
  * streaks are long fibres running along the funnel with a twist.
  *
  * Kinds:
- *   0  strand   members of ~10 bundles that share one helix -> bright fibres, dark gaps
- *   1  loose    dimmer individual streaks filling the body
+ *   0  strand   members of ~24 loose bundles -> subtle fibre texture
+ *   1  loose    individual hair-thin streaks filling the body
  *   2  spark    red/pink/orange sparks bursting outward and down from the tip
+ *   3  rim      blue/cyan streaks swirling around the mouth
  */
 
 export const SEG = 12;
-const STRANDS = 10;
+const STRANDS = 24;
 
 const vertexShader = /* glsl */ `
   uniform float uPhase;
@@ -31,6 +32,10 @@ const vertexShader = /* glsl */ `
   uniform float uGrow;
   uniform float uPulse;
   uniform float uDensity;
+  uniform float uSparkA;
+  uniform float uRimA;
+  uniform float uLinePx;
+  uniform float uSparkScale;
 
   attribute vec4 aData;      // x: angle, y: start height / spark phase, z: radius jitter, w: speed jitter
   attribute vec2 aRib;       // x: segment 0..SEG (0 = head), y: side -1 / +1
@@ -52,7 +57,7 @@ const vertexShader = /* glsl */ `
     float grow = 1.0 + 0.1 * uGrow;
     vis = 1.0;
 
-    if (aKind > 1.5) {
+    if (aKind > 1.5 && aKind < 2.5) {
       // spark: ballistic burst from the tip, outward and downward
       float rate = 0.55 * sj;
       float sHead = fract(aData.y + uPhase * rate);
@@ -65,26 +70,41 @@ const vertexShader = /* glsl */ `
       vec3 dir = normalize(vec3(cos(a0), elev, sin(a0) * 0.8));
       vec3 tip = funnelCenter(0.0, uTime) + vec3(0.0, ${BOTTOM.toFixed(3)}, 0.0);
       tOut = s;
-      return tip + dir * spd * life + vec3(0.0, -1.6 * life * life, 0.0);
+      return tip + (dir * spd * life + vec3(0.0, -1.6 * life * life, 0.0)) * uSparkScale;
     }
 
-    // body: stream down the horn on a steep helix
     float P = uPhase - back;
-    float t = fract(aData.y - RISE * P * (0.8 + 0.4 * hash(a0 * 13.1 + rj)));
+
+    if (aKind > 2.5) {
+      // rim: fast swirl around the mouth opening
+      float t = 0.99 + 0.02 * rj;
+      float ang = a0 + 0.75 * P * sj;
+      float r = funnelRadius(t) * grow * (1.0 + 0.1 * rj + 0.03 * sin(ang * 3.0 + time));
+      vec3 c = funnelCenter(t, time);
+      float y = ${BOTTOM.toFixed(3)} + ${HEIGHT.toFixed(3)} * t + 0.4 * sin(ang * 2.0 + a0 * 7.0 + time * 0.7) + 0.3 * rj;
+      tOut = 1.0;
+      return c + vec3(cos(ang) * r, y, sin(ang) * r * ZQ);
+    }
+
+    // body: stream down the horn on a steep helix. u runs uniformly; t = u^0.55
+    // spends longer near the wide mouth (so it stays dense) and rushes down the tip.
+    float u = fract(aData.y - RISE * 0.7 * P * (0.8 + 0.4 * hash(a0 * 13.1 + rj)));
+    float t = pow(u, 0.55);
     float ang = a0 + OMEGA * P * sj + TWIST * funnelF(t);
-    float r = funnelRadius(t) * grow * (1.0 + 0.2 * rj);
+    float r = funnelRadius(t) * grow * (1.0 + 0.12 * rj);
     vec3 c = funnelCenter(t, time);
     float y = ${BOTTOM.toFixed(3)} + ${HEIGHT.toFixed(3)} * t;
-    vis = smoothstep(0.0, 0.025, t) * (1.0 - smoothstep(0.9, 1.0, t));
+    vis = smoothstep(0.0, 0.02, u) * (1.0 - smoothstep(0.93, 1.0, u));
     tOut = t;
-    return c + vec3(cos(ang) * r, y, sin(ang) * r);
+    return c + vec3(cos(ang) * r, y, sin(ang) * r * ZQ);
   }
 
   void main() {
     float k = aRib.x / ${SEG.toFixed(1)};             // 0 head .. 1 tail
     float h1 = hash(aData.x * 7.31 + aData.z);
     float len = uTrailLen * (0.6 + 0.8 * h1);
-    if (aKind > 1.5) len = 0.16;
+    if (aKind > 1.5 && aKind < 2.5) len = 0.16;
+    if (aKind > 2.5) len = uTrailLen * (0.5 + 0.9 * h1);
     float back = k * len;
     float eps = len / ${SEG.toFixed(1)} * 0.5;
 
@@ -102,11 +122,19 @@ const vertexShader = /* glsl */ `
     dir = length(dir) > 1e-4 ? normalize(dir) : vec2(1.0, 0.0);
     vec2 nrm = vec2(-dir.y, dir.x);
 
-    float kindW = aKind > 1.5 ? 1.3 : (aKind > 0.5 ? 0.8 : 1.0);
-    float worldW = uWidth * kindW * (0.6 + 0.8 * hash(aData.x * 3.7)) * pow(1.0 - k, 0.6);
-    float halfPx = worldW * uScale / max(c0.w, 0.1) * 0.5;
-    float thin = clamp(halfPx / 0.6, 0.0, 1.0);
-    halfPx = max(halfPx, 0.6);
+    float halfPx, thin;
+    if (aKind > 1.5 && aKind < 2.5) {
+      // sparks keep their world-space width
+      float worldW = uSparkScale * uWidth * 1.3 * (0.6 + 0.8 * hash(aData.x * 3.7)) * pow(1.0 - k, 0.6);
+      halfPx = worldW * uScale / max(c0.w, 0.1) * 0.5;
+      thin = clamp(halfPx / 0.6, 0.0, 1.0);
+      halfPx = max(halfPx, 0.6);
+    } else {
+      // hair-thin fibres: 1-2 px wide, tapering to the tail
+      halfPx = uLinePx * (0.45 + 0.55 * hash(aData.x * 3.7)) * (0.35 + 0.65 * pow(1.0 - k, 0.7));
+      if (aKind > 2.5) halfPx *= 1.4;
+      thin = 1.0;
+    }
     c0.xy += nrm * aRib.y * halfPx / (uRes * 0.5) * c0.w;
     gl_Position = c0;
     vSide = aRib.y;
@@ -114,11 +142,15 @@ const vertexShader = /* glsl */ `
     vec3 col;
     float intensity;
     float head = pow(1.0 - k, 6.0);
-    if (aKind > 1.5) {
+    if (aKind > 1.5 && aKind < 2.5) {
       float s = t;
       col = mix(vec3(1.0, 0.95, 0.8), vec3(1.0, 0.45, 0.05), smoothstep(0.0, 0.2, s));
       col = mix(col, vec3(1.0, 0.08, 0.25), smoothstep(0.2, 0.6, s));
       intensity = 3.0;
+    } else if (aKind > 2.5) {
+      col = mix(vec3(0.0, 0.85, 1.0), vec3(0.12, 0.35, 1.0), hash(aData.x * 5.1));
+      col = mix(col, vec3(0.7, 0.95, 1.0), 0.25 * step(0.8, hash(aData.z * 3.3)));
+      intensity = 3.2;
     } else {
       col = palette(t);
       // outer right edge of the flaring mouth glows blue
@@ -127,7 +159,9 @@ const vertexShader = /* glsl */ `
       col = mix(col, vec3(0.1, 0.3, 1.0), right * smoothstep(0.62, 0.92, t));
       float hot = 1.0 - smoothstep(0.0, 0.06, t);
       intensity = 1.9 + 3.0 * hot;
-      if (aKind > 0.5) intensity *= 0.75;
+      if (aKind > 0.5) intensity *= 0.8;
+      // a few bright fibres among many dim ones gives the hair-like texture
+      intensity *= 0.45 + 1.1 * pow(hash(aData.x * 17.3 + aData.z * 3.1), 2.0);
     }
     float glint = step(0.965, hash(aData.x * 91.7 + aData.y * 13.0));
     intensity *= 1.0 + head * (0.4 + 1.6 * glint);
@@ -135,9 +169,12 @@ const vertexShader = /* glsl */ `
     vColor = col * intensity * (1.0 + 0.45 * uGrow) * (1.0 + uPulse);
 
     // thin rope near the tip collects far more streaks per pixel than the wide mouth
-    float density = aKind > 1.5 ? 1.6 : 0.22 + 0.78 * smoothstep(0.0, 1.6, funnelRadius(t));
+    float a;
+    if (aKind > 2.5) a = uRimA;
+    else if (aKind > 1.5) a = uSparkA;
+    else a = uDensity * (0.25 + 0.75 * smoothstep(0.0, 0.3 * uMouth, funnelRadius(t)));
     float tail = pow(1.0 - k, 1.2);
-    vAlpha = uDensity * density * tail * thin * vis * vis2 * (1.0 - jump);
+    vAlpha = a * tail * thin * vis * vis2 * (1.0 - jump);
   }
 `;
 
@@ -166,9 +203,10 @@ export class Tornado {
     this.targetSpin = 1;
     this.pulse = 0;
 
-    const nStrand = Math.round(count * 0.6);
-    const nLoose = Math.round(count * 0.3);
-    // remainder = sparks
+    const nSpark = Math.min(1600, Math.round(count * 0.067));
+    const nRim = Math.round(count * 0.1);
+    const nStrand = Math.round(count * 0.35);
+    const nLoose = count - nSpark - nRim - nStrand;
     const strands = Array.from({ length: STRANDS }, (_, i) => ({
       a: (i / STRANDS) * Math.PI * 2 + (Math.random() - 0.5) * 0.3,
       rj: clampG(gaussian()) * 0.5,
@@ -188,8 +226,8 @@ export class Tornado {
       if (p < nStrand) {
         const s = strands[p % STRANDS];
         kd = 0;
-        a0 = s.a + gaussian() * 0.07;
-        rj = s.rj + gaussian() * 0.04;
+        a0 = s.a + gaussian() * 0.12;
+        rj = s.rj + gaussian() * 0.08;
         sj = s.sj;
         y = Math.random();
       } else if (p < nStrand + nLoose) {
@@ -197,6 +235,12 @@ export class Tornado {
         a0 = Math.random() * Math.PI * 2;
         rj = clampG(gaussian());
         sj = 0.9 + Math.random() * 0.2;
+        y = Math.random();
+      } else if (p < nStrand + nLoose + nRim) {
+        kd = 3;
+        a0 = Math.random() * Math.PI * 2;
+        rj = clampG(gaussian());
+        sj = 0.8 + Math.random() * 0.4;
         y = Math.random();
       } else {
         kd = 2;
@@ -239,7 +283,12 @@ export class Tornado {
       uWidth: { value: 0.014 },
       uGrow: { value: 0 },
       uPulse: { value: 0 },
-      uDensity: { value: 0.055 * Math.min(1, Math.pow(7000 / count, 0.6)) },
+      uDensity: { value: 0.06 * Math.pow(24000 / count, 0.8) },
+      uSparkA: { value: 0.1 * Math.pow(1600 / nSpark, 0.6) },
+      uRimA: { value: 0.022 * Math.pow(2400 / nRim, 0.8) },
+      uLinePx: { value: 0.75 },
+      uSparkScale: { value: 1 },
+      uMouth: mouth,
     };
 
     this.material = new THREE.ShaderMaterial({
@@ -265,8 +314,8 @@ export class Tornado {
       s.renderOrder = 4;
       return s;
     };
-    this.core = mk(new THREE.Color(5, 4.7, 4.4), 0.32);
-    this.halo = mk(new THREE.Color(0.9, 0.22, 0.35), 1.1);
+    this.core = mk(new THREE.Color(8, 7.5, 7), 0.32);
+    this.halo = mk(new THREE.Color(1.3, 0.3, 0.45), 1.1);
 
     this.group = new THREE.Group();
     this.group.rotation.x = TILT;
@@ -274,10 +323,14 @@ export class Tornado {
     this._c = new THREE.Vector3();
   }
 
-  setViewport(pixelsPerUnit, width, height) {
+  setViewport(pixelsPerUnit, width, height, pixelRatio = 1) {
+    this.uniforms.uLinePx.value = 0.75 * Math.max(1, pixelRatio);
     this.uniforms.uScale.value = pixelsPerUnit;
     this.uniforms.uRes.value.set(width, height);
   }
+
+  /** Keeps the tip burst the same size on screen whatever the camera framing. */
+  setTipScale(v) { this.tipScale = v; this.uniforms.uSparkScale.value = v; }
 
   setGrow(v) { this.uniforms.uGrow.value = v; }
   get grow() { return this.uniforms.uGrow.value; }
@@ -289,7 +342,7 @@ export class Tornado {
     this.phase += dt * this.spin;
     this.uniforms.uPhase.value = this.phase;
     this.uniforms.uTime.value = time;
-    this.uniforms.uTrailLen.value = 0.8 / Math.max(1, Math.sqrt(this.spin));
+    this.uniforms.uTrailLen.value = 1.3 / Math.max(1, Math.sqrt(this.spin));
     this.pulse *= Math.exp(-dt * 3.0);
     this.uniforms.uPulse.value = this.pulse;
 
@@ -298,7 +351,8 @@ export class Tornado {
     const flick = 1 + 0.08 * Math.sin(time * 23) + 0.05 * Math.sin(time * 37);
     this.core.position.copy(this._c);
     this.halo.position.copy(this._c);
-    this.core.scale.setScalar(0.32 * flick * (1 + this.pulse * 0.6));
-    this.halo.scale.setScalar(1.1 * (1 + 0.1 * Math.sin(time * 3)) * (1 + this.pulse * 0.4));
+    const ts = this.tipScale || 1;
+    this.core.scale.setScalar(ts * 0.32 * flick * (1 + this.pulse * 0.6));
+    this.halo.scale.setScalar(ts * 1.1 * (1 + 0.1 * Math.sin(time * 3)) * (1 + this.pulse * 0.4));
   }
 }
