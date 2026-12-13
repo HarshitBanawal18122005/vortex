@@ -44,7 +44,7 @@ const camera = new THREE.PerspectiveCamera(50, 1, 0.05, 200);
 const vortexScene = new THREE.Scene();
 const voidScene = new THREE.Scene();
 
-const tornado = new Tornado({ count: Number(params.get('n')) || (isMobile ? 6000 : 14000) });
+const tornado = new Tornado({ count: Number(params.get('n')) || (isMobile ? 7000 : 16000) });
 const comets = new Comets();
 tornado.group.add(comets.points);
 vortexScene.add(tornado.group);
@@ -91,8 +91,9 @@ function resize() {
   camera.aspect = w / h;
   const vFov = THREE.MathUtils.degToRad(50);
   const hFov = 2 * Math.atan(Math.tan(vFov / 2) * camera.aspect);
-  // fit the funnel (~12.5 tall incl. disk, ~9.5 wide mouth) in portrait and landscape
-  baseDist = Math.max(12.5 / 2 / Math.tan(vFov / 2), 9.5 / 2 / Math.tan(hFov / 2));
+  // frame it big: ~14 units tall visible (the flaring top runs off-screen like
+  // a real funnel), and keep ~6.5 units of width on narrow portrait screens
+  baseDist = Math.max(14 / 2 / Math.tan(vFov / 2), 6.5 / 2 / Math.tan(hFov / 2));
   setFov(fov);
   wormhole.layout(camera);
 }
@@ -232,7 +233,7 @@ const steerFrom = new THREE.Vector3();
 const DIVE = 1.15, TUNNEL = 1.4, STEER = 0.95, BACK = 1.05, EMERGE = 1.7;
 
 const homePos = new THREE.Vector3();
-const homeLook = new THREE.Vector3(0, 0.3, 0);
+const homeLook = new THREE.Vector3(0.35, -0.9, 0);
 const tipWorld = new THREE.Vector3();
 const lookTmp = new THREE.Vector3();
 
@@ -250,7 +251,7 @@ function tipPosition(out) {
 
 function homePose() {
   const bob = Math.sin(time * 0.3) * 0.25;
-  homePos.set(pointer.x * 1.6, 1.6 + bob - pointer.y * 1.0, baseDist);
+  homePos.set(pointer.x * 1.6, -2.6 + bob - pointer.y * 1.0, baseDist);
 }
 
 enterBtn.addEventListener('click', () => startDive());

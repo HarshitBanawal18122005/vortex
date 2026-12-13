@@ -4,19 +4,22 @@ import { glsl as funnelGlsl, BOTTOM, HEIGHT, TILT } from './funnel.js';
 /*
  * GPU streak tornado.
  *
- * Every particle is a tapered ribbon of SEG curved segments. All positions are
- * computed in the vertex shader from static per-particle attributes: the CPU
- * only updates a few uniforms per frame.
+ * Every particle is a tapered ribbon of SEG curved segments. Positions are
+ * computed entirely in the vertex shader from static attributes; the CPU only
+ * updates a few uniforms per frame.
  *
- * Each ribbon vertex evaluates the particle's orbit a little back in time
- * (the trail), plus a nearby point to get the screen-space direction, then
- * pushes itself sideways by half the ribbon width -> curved, tapered streaks
- * that always follow the spin.
+ * Particles ride helices up a bent funnel (see funnel.js). Each ribbon vertex
+ * evaluates the particle's path a little back in time, so streaks are long
+ * curved helical arcs that always follow the motion.
  *
- * Kinds:  0 = funnel body   1 = mouth rim (wide, bright oval)   2 = base disk (red/orange swirl)
+ * Kinds:
+ *   0  strand   particles sharing one helix -> visible twisting fibre bundles
+ *   1  loose    individual streaks filling the body
+ *   2  ground   wide, flat red/pink swirl spreading from the tip
+ *   3  dust     sparse sparkle dust drifting around the vortex
  */
 
-export const SEG = 7;
+export const SEG = 10;
 
 const vertexShader = /* glsl */ `
   uniform float uPhase;      // integrated spin time (CPU), so spin changes stay smooth
@@ -29,8 +32,8 @@ const vertexShader = /* glsl */ `
   uniform float uPulse;      // brief flash when an idea lands
   uniform float uDensity;    // brightness normalisation across particle counts
 
-  attribute vec4 aData;      // x: start angle, y: height t (or disk radius u), z: radius jitter, w: speed jitter
-  attribute vec2 aRib;       // x: segment index 0..SEG (0 = head), y: side -1 / +1
+  attribute vec4 aData;      // x: angle, y: start height / radius param, z: radius jitter, w: speed jitter
+  attribute vec2 aRib;       // x: segment 0..SEG (0 = head), y: side -1 / +1
   attribute float aKind;
 
   varying vec3 vColor;
@@ -41,94 +44,106 @@ const vertexShader = /* glsl */ `
 
   float hash(float n) { return fract(sin(n) * 43758.5453123); }
 
-  // world position of this particle, 'back' phase-seconds in the past
-  vec3 orbit(float back, out float tOut) {
+  vec3 path(float back, out float tOut, out float seam) {
     float a0 = aData.x;
     float rj = aData.z;
     float sj = aData.w;
+    float P = uPhase - back;
     float time = uTime - back;
-    float grow = 1.0 + 0.14 * uGrow;
-    vec3 p;
-    if (aKind > 1.5) {
-      // base disk: flat swirl around the tip, omega ~ 1/r as well
+    float grow = 1.0 + 0.12 * uGrow;
+    seam = 1.0;
+
+    if (aKind > 2.5) {
+      // dust: slow wide orbit, slowly rising
       float u = aData.y;
-      float r = (0.16 + 2.3 * pow(u, 1.3)) * grow;
-      float w = SWIRL * 1.15 / (r + R0) * sj;
-      float ang = a0 + (uPhase - back) * w;
-      vec3 c = funnelCenter(0.0, time);
-      float y = ${BOTTOM.toFixed(3)} + rj * 0.06 + 0.12 * (1.0 - u) * (1.0 - u);
-      p = c + vec3(cos(ang) * r, y, sin(ang) * r);
-      tOut = 0.0;
-    } else {
-      float t = aData.y + 0.01 * sin(time * 0.8 + a0 * 3.0);
-      float r = funnelRadius(t) * grow;
-      r *= (aKind > 0.5) ? (1.03 + 0.04 * rj) : (1.0 + 0.3 * rj);
-      float w = funnelOmega(aData.y) * sj;
-      float ang = a0 + (uPhase - back) * w;
-      vec3 c = funnelCenter(t, time);
-      float y = ${BOTTOM.toFixed(3)} + ${HEIGHT.toFixed(3)} * t * grow;
-      y += sin(ang * 2.0 + a0 * 3.0) * 0.05 * (0.3 + t);   // turbulence
-      p = c + vec3(cos(ang) * r, y, sin(ang) * r);
-      tOut = t;
+      float r = 1.0 + 11.0 * u;
+      float ang = a0 + P * (0.04 + 0.3 / (r + 1.0));
+      float h = fract(rj * 0.5 + 0.5 + P * 0.004 * sj);
+      tOut = h;
+      return vec3(cos(ang) * r, ${BOTTOM.toFixed(3)} - 1.5 + h * (${HEIGHT.toFixed(3)} + 3.0), sin(ang) * r * 0.8);
     }
-    return p;
+    if (aKind > 1.5) {
+      // ground swirl: flat, wide, slower further out
+      float u = aData.y;
+      float r = (0.18 + 4.6 * pow(u, 1.35)) * grow;
+      float w = (0.35 + 2.2 / (r + 0.35)) * sj;
+      float ang = a0 + P * w;
+      vec3 c = funnelCenter(0.0, time);
+      float y = ${BOTTOM.toFixed(3)} + rj * 0.04 + 0.35 * pow(1.0 - u, 4.0);
+      tOut = 0.0;
+      return c + vec3(cos(ang) * r, y, sin(ang) * r);
+    }
+    // body: rise along the funnel on a helix
+    float t = fract(aData.y + RISE * P * (0.75 + 0.5 * hash(a0 * 13.1 + rj)));
+    float ang = a0 + OMEGA * P * sj + TWIST * funnelF(t);
+    float r = funnelRadius(t) * grow * (1.0 + 0.24 * rj);
+    vec3 c = funnelCenter(t, time);
+    float y = ${BOTTOM.toFixed(3)} + ${HEIGHT.toFixed(3)} * t;
+    seam = smoothstep(0.0, 0.02, t) * (1.0 - smoothstep(0.86, 1.0, t));
+    tOut = t;
+    return c + vec3(cos(ang) * r, y, sin(ang) * r);
   }
 
   void main() {
-    float seg = aRib.x;
-    float k = seg / ${SEG.toFixed(1)};                 // 0 head .. 1 tail
-    float len = uTrailLen * (0.6 + 0.8 * hash(aData.x * 7.31));
-    if (aKind > 1.5) len *= 1.2;
+    float k = aRib.x / ${SEG.toFixed(1)};             // 0 head .. 1 tail
+    float h1 = hash(aData.x * 7.31 + aData.z);
+    float len = uTrailLen * (0.55 + 0.9 * h1);
+    if (aKind > 2.5) len = 0.12;
+    else if (aKind > 1.5) len *= 1.5;
     float back = k * len;
     float eps = len / ${SEG.toFixed(1)} * 0.5;
 
-    float t;
-    vec3 p0 = orbit(back, t);
-    float tt;
-    vec3 p1 = orbit(back + eps, tt);
+    float t, seam, t2, seam2;
+    vec3 p0 = path(back, t, seam);
+    vec3 p1 = path(back + eps, t2, seam2);
 
     vec4 c0 = projectionMatrix * modelViewMatrix * vec4(p0, 1.0);
     vec4 c1 = projectionMatrix * modelViewMatrix * vec4(p1, 1.0);
     vec2 s0 = c0.xy / c0.w * uRes * 0.5;
     vec2 s1 = c1.xy / c1.w * uRes * 0.5;
     vec2 dir = s0 - s1;
+    // hide the segment that would bridge the wrap from top back to the tip
+    float jump = step(uRes.y * 0.25, length(dir));
     dir = length(dir) > 1e-4 ? normalize(dir) : vec2(1.0, 0.0);
     vec2 nrm = vec2(-dir.y, dir.x);
 
-    // taper: full width at the head, thin at the tail
-    float kindW = aKind > 1.5 ? 1.2 : (aKind > 0.5 ? 1.7 : 1.0);
-    float worldW = uWidth * kindW * (0.6 + 0.8 * hash(aData.x * 3.7)) * pow(1.0 - k, 0.7);
+    float kindW = aKind > 2.5 ? 0.9 : (aKind > 1.5 ? 1.1 : 1.0);
+    float worldW = uWidth * kindW * (0.6 + 0.8 * hash(aData.x * 3.7)) * pow(1.0 - k, 0.6);
     float halfPx = worldW * uScale / max(c0.w, 0.1) * 0.5;
-    // keep sub-pixel streaks at ~1px wide but dimmer, so they don't shimmer
     float thin = clamp(halfPx / 0.6, 0.0, 1.0);
     halfPx = max(halfPx, 0.6);
     c0.xy += nrm * aRib.y * halfPx / (uRes * 0.5) * c0.w;
     gl_Position = c0;
     vSide = aRib.y;
 
-    // colour
+    // ---- colour
     vec3 col;
     float intensity;
-    if (aKind > 1.5) {
+    float head = pow(1.0 - k, 6.0);
+    if (aKind > 2.5) {
+      col = mix(palette(t), vec3(1.0), 0.3);
+      intensity = 1.4 * (0.3 + 0.7 * pow(hash(aData.x * 5.3), 2.0));
+    } else if (aKind > 1.5) {
       float u = aData.y;
-      col = mix(vec3(1.0, 0.55, 0.1), vec3(1.0, 0.06, 0.0), smoothstep(0.0, 0.55, u));
-      col = mix(vec3(1.0, 0.9, 0.7), col, smoothstep(0.0, 0.12, u));
-      intensity = 2.0 * (0.35 + 0.65 * smoothstep(0.0, 0.25, u)) * (1.0 - 0.6 * smoothstep(0.4, 1.0, u));
+      col = mix(vec3(1.0, 0.85, 0.6), vec3(1.0, 0.35, 0.05), smoothstep(0.0, 0.1, u));
+      col = mix(col, vec3(1.0, 0.06, 0.1), smoothstep(0.1, 0.35, u));
+      col = mix(col, vec3(1.0, 0.08, 0.45), smoothstep(0.45, 0.9, u));
+      intensity = 2.2 * (1.0 - 0.65 * smoothstep(0.2, 1.0, u));
     } else {
       col = palette(t);
-      float hot = 1.0 - smoothstep(0.0, 0.1, t);
-      intensity = 1.9 + 2.0 * hot;
-      if (aKind > 0.5) { col = mix(col, vec3(0.3, 0.8, 1.0), 0.4); intensity = 1.7; }
+      float hot = 1.0 - smoothstep(0.0, 0.07, t);
+      intensity = 1.7 + 2.5 * hot;
     }
-    float head = pow(1.0 - k, 6.0);
-    col = mix(col, vec3(1.0), 0.35 * head);
-    intensity *= 1.0 + 0.8 * head;
-    vColor = col * intensity * (1.0 + 0.5 * uGrow) * (1.0 + uPulse);
+    // occasional bright glints at streak heads
+    float glint = step(0.96, hash(aData.x * 91.7 + aData.y * 13.0));
+    intensity *= 1.0 + head * (0.35 + 1.4 * glint);
+    col = mix(col, vec3(1.0), head * (0.1 + 0.4 * glint));
+    vColor = col * intensity * (1.0 + 0.45 * uGrow) * (1.0 + uPulse);
 
-    // the thin rope at the tip collects far more streaks per pixel than the wide mouth
-    float density = aKind > 0.5 ? 1.0 : 0.22 + 0.78 * smoothstep(0.0, 1.6, funnelRadius(t));
-    float tail = pow(1.0 - k, 1.4);
-    vAlpha = uDensity * density * tail * thin * (0.6 + 0.4 * (1.0 - abs(aData.z)));
+    // the thin rope near the tip collects far more streaks per pixel than the wide top
+    float density = aKind > 2.5 ? 5.0 : (aKind > 1.5 ? 1.0 : 0.2 + 0.8 * smoothstep(0.0, 1.8, funnelRadius(t)));
+    float tail = pow(1.0 - k, 1.3);
+    vAlpha = uDensity * density * tail * thin * seam * seam2 * (1.0 - jump);
   }
 `;
 
@@ -145,23 +160,29 @@ const fragmentShader = /* glsl */ `
 function gaussian() {
   const u = 1 - Math.random();
   const v = Math.random();
-  const g = Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
-  return Math.max(-2.2, Math.min(2.2, g)) / 2.2;
+  return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
 }
+const clampG = (g) => Math.max(-2.2, Math.min(2.2, g)) / 2.2;
 
 export class Tornado {
-  constructor({ count = 14000 } = {}) {
+  constructor({ count = 16000 } = {}) {
     this.count = count;
     this.phase = 0;
     this.spin = 1;
     this.targetSpin = 1;
     this.pulse = 0;
 
-    const rim = Math.round(count * 0.08);
-    const disk = Math.round(count * 0.12);
-    const body = count - rim - disk;
+    const nStrand = Math.round(count * 0.62);
+    const nLoose = Math.round(count * 0.17);
+    const nGround = Math.round(count * 0.11);
+    // remainder = dust
+    const strands = Array.from({ length: Math.max(40, Math.round(nStrand / 140)) }, () => ({
+      a: Math.random() * Math.PI * 2,
+      rj: clampG(gaussian()) * 0.9,
+      sj: 0.92 + Math.random() * 0.16,
+    }));
 
-    const vpp = (SEG + 1) * 2;                 // vertices per particle
+    const vpp = (SEG + 1) * 2;
     const total = count * vpp;
     const data = new Float32Array(total * 4);
     const rib = new Float32Array(total * 2);
@@ -170,18 +191,37 @@ export class Tornado {
 
     let v = 0, ii = 0;
     for (let p = 0; p < count; p++) {
-      const kd = p < body ? 0 : p < body + rim ? 1 : 2;
-      const a0 = Math.random() * Math.PI * 2;
-      let y;
-      if (kd === 0) y = Math.pow(Math.random(), 0.85);              // a bit denser toward the mouth
-      else if (kd === 1) y = 0.955 + Math.random() * 0.06;           // the mouth rim
-      else y = Math.random();                                         // disk radius parameter
-      const rj = gaussian();
-      const sj = 0.85 + Math.random() * 0.3;
+      let kd, a0, y, rj, sj;
+      if (p < nStrand) {
+        const s = strands[p % strands.length];
+        kd = 0;
+        a0 = s.a + gaussian() * 0.035;
+        rj = s.rj + gaussian() * 0.05;
+        sj = s.sj;
+        y = Math.random();
+      } else if (p < nStrand + nLoose) {
+        kd = 1;
+        a0 = Math.random() * Math.PI * 2;
+        rj = clampG(gaussian());
+        sj = 0.9 + Math.random() * 0.2;
+        y = Math.random();
+      } else if (p < nStrand + nLoose + nGround) {
+        kd = 2;
+        a0 = Math.random() * Math.PI * 2;
+        rj = clampG(gaussian());
+        sj = 0.85 + Math.random() * 0.3;
+        y = Math.random();
+      } else {
+        kd = 3;
+        a0 = Math.random() * Math.PI * 2;
+        rj = Math.random() * 2 - 1;
+        sj = 0.5 + Math.random();
+        y = Math.random();
+      }
       const base = v;
       for (let s = 0; s <= SEG; s++) {
         for (const side of [-1, 1]) {
-          data.set([a0, y, rj, sj], v * 4);
+          data[v * 4] = a0; data[v * 4 + 1] = y; data[v * 4 + 2] = rj; data[v * 4 + 3] = sj;
           rib[v * 2] = s;
           rib[v * 2 + 1] = side;
           kind[v] = kd;
@@ -201,19 +241,18 @@ export class Tornado {
     geo.setAttribute('aRib', new THREE.BufferAttribute(rib, 2));
     geo.setAttribute('aKind', new THREE.BufferAttribute(kind, 1));
     geo.setIndex(new THREE.BufferAttribute(index, 1));
-    geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 12);
+    geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 16);
 
     this.uniforms = {
       uPhase: { value: 0 },
       uTime: { value: 0 },
-      uTrailLen: { value: 0.8 },
+      uTrailLen: { value: 0.68 },
       uScale: { value: 800 },
       uRes: { value: new THREE.Vector2(1, 1) },
-      uWidth: { value: 0.022 },
+      uWidth: { value: 0.016 },
       uGrow: { value: 0 },
       uPulse: { value: 0 },
-      // tuned at 6000 streaks; more streaks => each one a little dimmer
-      uDensity: { value: 0.1 * Math.min(1, Math.pow(6000 / count, 0.6)) },
+      uDensity: { value: 0.085 * Math.min(1, Math.pow(7000 / count, 0.6)) },
     };
 
     this.material = new THREE.ShaderMaterial({
@@ -250,8 +289,7 @@ export class Tornado {
     this.phase += dt * this.spin;
     this.uniforms.uPhase.value = this.phase;
     this.uniforms.uTime.value = time;
-    // keep streak arc length about constant when the vortex spins up
-    this.uniforms.uTrailLen.value = 0.8 / Math.max(1, Math.sqrt(this.spin));
+    this.uniforms.uTrailLen.value = 0.68 / Math.max(1, Math.sqrt(this.spin));
     this.pulse *= Math.exp(-dt * 3.0);
     this.uniforms.uPulse.value = this.pulse;
   }
