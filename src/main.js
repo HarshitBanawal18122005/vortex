@@ -9,6 +9,7 @@ import { Comets } from './comets.js';
 import { Flight } from './flight.js';
 import { Wormhole, PORTALS, PORTAL_Z } from './wormhole.js';
 import { Space } from './space.js';
+import { Dust } from './dust.js';
 import { BOTTOM, funnelCenter } from './funnel.js';
 import { loadIdeas, addIdea, allIdeas, onIdeasChange } from './ideas.js';
 import { createIdeasScreen } from './ui/ideas.js';
@@ -46,8 +47,16 @@ const voidScene = new THREE.Scene();
 
 const tornado = new Tornado({ count: Number(params.get('n')) || (isMobile ? 7000 : 16000) });
 const comets = new Comets();
-tornado.group.add(comets.points);
 vortexScene.add(tornado.group);
+// Small point sprites (idea comets, fly-ins, dust) are drawn AFTER the bloom:
+// bloom turns tiny bright points into square blocks (one texel in its
+// low-res mips, upscaled). Their own soft-glow texture gives them the glow.
+const overlayScene = new THREE.Scene();
+const overlayGroup = new THREE.Group();      // mirrors tornado.group's transform
+overlayGroup.add(comets.points);
+overlayScene.add(overlayGroup);
+const dust = new Dust({ count: isMobile ? 500 : 900 });
+overlayScene.add(dust.points);
 
 const wormhole = new Wormhole({ lines: isMobile ? 300 : 500 });
 const space = new Space({ count: isMobile ? 1500 : 2500 });
@@ -59,9 +68,12 @@ const renderPass = new RenderPass(vortexScene, camera);
 composer.addPass(renderPass);
 // radius 0 + explicit per-mip weights: a tight glow on every streak without
 // the wide-mip haze that would grey out the black background
-const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 1.2, 0, 0.1);
-bloom.compositeMaterial.uniforms.bloomFactors.value = [1.0, 0.7, 0.3, 0.08, 0.0];
+const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 1.5, 0, 0.1);
+bloom.compositeMaterial.uniforms.bloomFactors.value = [1.0, 0.5, 0.22, 0.08, 0.02];
 if (!params.has('nobloom')) composer.addPass(bloom);
+const overlayPass = new RenderPass(overlayScene, camera);
+overlayPass.clear = false;
+composer.addPass(overlayPass);
 composer.addPass(new ShaderPass({
   uniforms: { tDiffuse: { value: null }, uFloor: { value: 0.03 } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
@@ -91,9 +103,9 @@ function resize() {
   camera.aspect = w / h;
   const vFov = THREE.MathUtils.degToRad(50);
   const hFov = 2 * Math.atan(Math.tan(vFov / 2) * camera.aspect);
-  // frame it big: ~14 units tall visible (the flaring top runs off-screen like
-  // a real funnel), and keep ~6.5 units of width on narrow portrait screens
-  baseDist = Math.max(14 / 2 / Math.tan(vFov / 2), 6.5 / 2 / Math.tan(hFov / 2));
+  // big and close: ~9.5 units of height visible so the flaring mouth overflows
+  // the screen, ~5.4 units of width on narrow portrait screens
+  baseDist = Math.max(8.8 / 2 / Math.tan(vFov / 2), 5.4 / 2 / Math.tan(hFov / 2));
   setFov(fov);
   wormhole.layout(camera);
 }
@@ -154,7 +166,7 @@ if (window.visualViewport) {
 }
 
 // ============================================================ ideas -> comets
-const births = new Map();       // idea id -> birth time (Infinity while flying in)
+const births = new Map();       // idea id -> birth time (1e8 while flying in)
 let cometIds = '';
 const flights = [];
 let time = 0;
@@ -190,7 +202,7 @@ dropForm.addEventListener('submit', async (e) => {
     toast('Could not save that idea', 'error');
     return;
   }
-  births.set(idea.id, Infinity);     // hidden until the fly-in lands
+  births.set(idea.id, 1e8);          // hidden until the fly-in lands (finite: Infinity -> NaN on the GPU)
   syncComets(true);
 
   // start point: just above the input, a few units in front of the camera
@@ -198,7 +210,7 @@ dropForm.addEventListener('submit', async (e) => {
   const ndc = new THREE.Vector2(((r.left + r.width / 2) / innerWidth) * 2 - 1, -(((r.top - 110) / innerHeight) * 2 - 1));
   raycaster.setFromCamera(ndc, camera);
   const start = raycaster.ray.at(6.5, tmpV.clone());
-  tornado.group.worldToLocal(start);
+  overlayGroup.worldToLocal(start);
 
   const f = new Flight({
     idea,
@@ -210,7 +222,7 @@ dropForm.addEventListener('submit', async (e) => {
       sound.land();
     },
   });
-  tornado.group.add(f.group);
+  overlayGroup.add(f.group);
   flights.push(f);
   sound.whoosh();
   dropInput.focus({ preventScroll: true });
@@ -233,7 +245,7 @@ const steerFrom = new THREE.Vector3();
 const DIVE = 1.15, TUNNEL = 1.4, STEER = 0.95, BACK = 1.05, EMERGE = 1.7;
 
 const homePos = new THREE.Vector3();
-const homeLook = new THREE.Vector3(0.35, -0.9, 0);
+const homeLook = new THREE.Vector3(0.45, -2.6, 0);
 const tipWorld = new THREE.Vector3();
 const lookTmp = new THREE.Vector3();
 
@@ -250,8 +262,11 @@ function tipPosition(out) {
 }
 
 function homePose() {
-  const bob = Math.sin(time * 0.3) * 0.25;
-  homePos.set(pointer.x * 1.6, -2.6 + bob - pointer.y * 1.0, baseDist);
+  const bob = Math.sin(time * 0.3) * 0.15;
+  // landscape screens show less height around the tip: aim a little lower
+  const lookY = camera.aspect > 1 ? -3.4 : -2.6;
+  homeLook.y = lookY;
+  homePos.set(0.45 + pointer.x * 1.2, lookY - 1.0 + bob - pointer.y * 0.8, baseDist);
 }
 
 enterBtn.addEventListener('click', () => startDive());
@@ -495,8 +510,12 @@ function frame() {
 
   update(dt);
 
+  overlayPass.enabled = renderPass.scene === vortexScene;
   if (renderPass.scene === vortexScene) {
+    overlayGroup.position.copy(tornado.group.position);
+    overlayGroup.quaternion.copy(tornado.group.quaternion);
     tornado.update(dt, time);
+    dust.update(time, pxPerUnit);
     comets.update(tornado.phase, time, tornado.grow, pxPerUnit);
     for (let i = flights.length - 1; i >= 0; i--) {
       const f = flights[i];

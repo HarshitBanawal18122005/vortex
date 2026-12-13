@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { glowTexture, spriteGlsl } from './glow.js';
 
 // Calm dark space behind the Ideas and Vault screens: a sparse, slowly
 // drifting starfield with faint rainbow tints. Very cheap to render.
@@ -21,13 +22,12 @@ const vert = /* glsl */ `
   }
 `;
 const frag = /* glsl */ `
+  ${spriteGlsl}
   uniform float uFade;
   varying vec3 vCol;
   varying float vA;
   void main() {
-    float d = length(gl_PointCoord - 0.5) * 2.0;
-    if (d > 1.0) discard;
-    gl_FragColor = vec4(vCol * pow(1.0 - d, 2.0) * vA * uFade * 0.9, 1.0);
+    gl_FragColor = vec4(safeColor(vCol * spriteMask() * vA * uFade * 0.9), 1.0);
   }
 `;
 
@@ -41,7 +41,7 @@ export class Space {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(count * 3), 3));
     geo.setAttribute('aStar', new THREE.BufferAttribute(stars, 4));
-    this.uniforms = { uTime: { value: 0 }, uScale: { value: 500 }, uFade: { value: 0 } };
+    this.uniforms = { uTime: { value: 0 }, uScale: { value: 500 }, uFade: { value: 0 }, uSprite: { value: glowTexture() } };
     this.points = new THREE.Points(geo, new THREE.ShaderMaterial({
       uniforms: this.uniforms, vertexShader: vert, fragmentShader: frag,
       transparent: true, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending,

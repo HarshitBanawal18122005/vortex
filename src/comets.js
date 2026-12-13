@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { glowTexture, spriteGlsl } from './glow.js';
 import { glsl as funnelGlsl, BOTTOM, HEIGHT, funnelRadius, funnelCenter, funnelOmega } from './funnel.js';
 
 /*
@@ -32,7 +33,7 @@ const vertexShader = /* glsl */ `
   void main() {
     float a0 = aIdea.x;
     float t = aIdea.y;
-    float birth = aIdea.z;
+    float birth = min(aIdea.z, 1.0e8);
 
     float back = aTrail * uTrailLen;
     float sampleTime = uTime - back;
@@ -60,13 +61,11 @@ const vertexShader = /* glsl */ `
 `;
 
 const fragmentShader = /* glsl */ `
+  ${spriteGlsl}
   varying vec3 vColor;
   varying float vAlpha;
   void main() {
-    float d = length(gl_PointCoord - 0.5) * 2.0;
-    if (d > 1.0) discard;
-    float a = pow(1.0 - d, 2.0) * vAlpha;
-    gl_FragColor = vec4(vColor * a, 1.0);
+    gl_FragColor = vec4(safeColor(vColor * spriteMask() * vAlpha), 1.0);
   }
 `;
 
@@ -79,8 +78,9 @@ export class Comets {
       uTime: { value: 0 },
       uGrow: { value: 0 },
       uScale: { value: 500 },
-      uSize: { value: 0.11 },
+      uSize: { value: 0.16 },
       uTrailLen: { value: TRAIL_LEN },
+      uSprite: { value: glowTexture() },
     };
     this.material = new THREE.ShaderMaterial({
       uniforms: this.uniforms,
@@ -100,7 +100,7 @@ export class Comets {
 
   /**
    * Rebuilds the comet buffer. `births` maps idea id -> birth time; ideas not in it
-   * are shown immediately (born in the past), ideas with birth = Infinity are hidden.
+   * are shown immediately (born in the past), ideas with a far-future birth (1e8) stay hidden.
    */
   setIdeas(ideas, births = new Map()) {
     this.ideas = ideas.slice(-MAX);
@@ -112,7 +112,8 @@ export class Comets {
     this.index = new Map();
     this.ideas.forEach((idea, k) => {
       this.index.set(idea.id, k);
-      const birth = births.has(idea.id) ? births.get(idea.id) : -1e6;
+      const b = births.has(idea.id) ? births.get(idea.id) : -1e6;
+      const birth = Number.isFinite(b) ? b : 1e8;   // hidden until it lands
       for (let s = 0; s < TRAIL; s++, i++) {
         data[i * 4] = idea.orbitA;
         data[i * 4 + 1] = idea.orbitT;

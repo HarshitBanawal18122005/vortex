@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { palette } from './funnel.js';
+import { glowTexture, spriteGlsl } from './glow.js';
 
 /*
  * A freshly submitted idea: its text appears as a glowing label at the input,
@@ -47,15 +48,14 @@ const trailVert = /* glsl */ `
   }
 `;
 const trailFrag = /* glsl */ `
+  ${spriteGlsl}
   uniform vec3 uColor;
   uniform float uOpacity;
   varying float vAge;
   void main() {
-    float d = length(gl_PointCoord - 0.5) * 2.0;
-    if (d > 1.0) discard;
-    float a = pow(1.0 - d, 2.0) * pow(1.0 - vAge, 1.5) * uOpacity;
+    float a = spriteMask() * pow(1.0 - vAge, 1.5) * uOpacity;
     vec3 c = mix(uColor, vec3(1.0), 0.5 * (1.0 - vAge));
-    gl_FragColor = vec4(c * a * 1.6, 1.0);
+    gl_FragColor = vec4(safeColor(c * a * 1.6), 1.0);
   }
 `;
 
@@ -87,8 +87,8 @@ export class Flight {
     geo.setAttribute('aAge', new THREE.BufferAttribute(age, 1));
     this.trail = new THREE.Points(geo, new THREE.ShaderMaterial({
       uniforms: {
-        uScale: { value: 500 }, uSize: { value: 0.07 },
-        uColor: { value: this.color }, uOpacity: { value: 0 },
+        uScale: { value: 500 }, uSize: { value: 0.12 },
+        uColor: { value: this.color }, uOpacity: { value: 0 }, uSprite: { value: glowTexture() },
       },
       vertexShader: trailVert, fragmentShader: trailFrag,
       transparent: true, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending,
