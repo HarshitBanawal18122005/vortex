@@ -26,16 +26,23 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
-  // Pages: network first (fresh when online), cached shell when offline.
+  // Pages: network first (fresh when online), saved app when offline or when the
+  // site itself is gone (404/500), so an installed app keeps opening.
   if (req.mode === 'navigate') {
+    const page = url.origin + url.pathname;
+    const isApp = page === self.registration.scope || page === self.registration.scope + 'index.html';
+    const saved = () => caches.match('./');
     event.respondWith(
       fetch(req)
         .then((res) => {
-          const copy = res.clone();
-          caches.open(CACHE).then((c) => c.put('./index.html', copy));
+          if (isApp && res.status >= 400) return saved().then((hit) => hit || res);
+          if (isApp && res.ok) {
+            const copy = res.clone();
+            caches.open(CACHE).then((c) => c.put('./', copy));
+          }
           return res;
         })
-        .catch(() => caches.match('./index.html'))
+        .catch(() => saved().then((hit) => hit || Response.error()))
     );
     return;
   }
