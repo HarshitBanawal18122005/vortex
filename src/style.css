@@ -46,7 +46,6 @@ input, textarea { font: inherit; color: inherit; }
   -webkit-tap-highlight-color: transparent;
   transition: opacity .5s;
 }
-.brand span { margin-left: 0.55em; color: rgba(255, 255, 255, 0.4); font-weight: 400; }
 .top-actions {
   position: fixed; z-index: 3;
   top: calc(var(--sat) + 12px); right: calc(var(--sar) + 14px);

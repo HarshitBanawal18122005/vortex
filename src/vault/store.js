@@ -18,6 +18,7 @@ import { deriveKey, encryptJSON, decryptJSON, randomBytes, toB64, fromB64, KDF_I
  * already encrypted on the device, so a server would only ever see ciphertext.
  */
 
+// These keep the app's old name on purpose: existing vaults and .vault backups depend on them.
 const VERIFIER_AAD = 'idea-vortex:verifier';
 const VERIFIER_TEXT = 'idea-vortex-vault';
 const FORMAT = 'idea-vortex-vault';

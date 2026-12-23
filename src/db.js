@@ -8,6 +8,8 @@
 //   links      – connections between two ideas (plain, like the ideas themselves)
 //   vaultLinks – connections that involve a vault entry, ciphertext only: { id, iv, ct }
 
+// Storage name from before the app was renamed to Vortex. Changing it would
+// orphan everyone's saved ideas and vault, so it stays.
 const DB_NAME = 'idea-vortex';
 const VERSION = 3;
 let dbPromise = null;

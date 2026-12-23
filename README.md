@@ -1,4 +1,4 @@
-# Idea Vortex
+# Vortex
 
 Drop ideas into a neon 3D tornado, dive through a wormhole, and land in your
 **Ideas** space or your encrypted **Learning Vault**. Vite + vanilla JS + Three.js,
@@ -11,7 +11,7 @@ npm run build      # production build in dist/
 npm run preview    # serve dist/ at http://localhost:4173 (service worker active)
 ```
 
-Frame counter: press **F** (desktop) or tap the IDEA VORTEX logo three times
+Frame counter: press **F** (desktop) or tap the VORTEX logo three times
 (phone). Debug URL flags: `?fps` (counter on at start), `?q=0..5` (fix the
 quality level), `?dpr=1` (fix resolution), `?n=8000` (streak count), `?nobloom`.
 
@@ -124,7 +124,7 @@ backup import.
 
 ## PWA
 
-- `public/manifest.json`: name "Idea Vortex", standalone display, black theme
+- `public/manifest.json`: name "Vortex", standalone display, black theme
   and background, icons at 180/192/512 px plus a maskable 512 px icon.
 - The service worker (`src/sw-template.js`) is generated at build time with
   every hashed asset precached, so the app works fully offline after the first

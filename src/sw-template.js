@@ -1,11 +1,14 @@
-/* Idea Vortex service worker — generated at build time (see vite.config.js). */
+/* Vortex service worker — generated at build time (see vite.config.js). */
 const VERSION = '__VERSION__';
 const CACHE = `idea-vortex-${VERSION}`;
 const PRECACHE = __PRECACHE__;
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE).then((c) => c.addAll(PRECACHE)).then(() => self.skipWaiting())
+    // 'reload' skips the HTTP cache, so a new version never stores stale files
+    caches.open(CACHE)
+      .then((c) => c.addAll(PRECACHE.map((f) => new Request(f, { cache: 'reload' }))))
+      .then(() => self.skipWaiting())
   );
 });
 

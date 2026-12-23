@@ -6,7 +6,11 @@ export function setupPWA() {
       // can throw synchronously in sandboxed iframes: never let that break the app
       try {
         if ('serviceWorker' in navigator) {
-          navigator.serviceWorker.register('./sw.js').catch((err) => console.warn('SW registration failed', err));
+          navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' })
+            // browsers can put off their own update check for a long time, so ask
+            // on every launch (rejects when offline, which is fine)
+            .then((reg) => { if (reg.active) reg.update().catch(() => {}); })
+            .catch((err) => console.warn('SW registration failed', err));
         }
       } catch (err) { console.warn('Service worker unavailable', err); }
     });
