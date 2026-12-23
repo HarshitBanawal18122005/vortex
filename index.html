@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-visual" />
+  <meta name="theme-color" content="#000000" />
+  <meta name="color-scheme" content="dark" />
+  <meta name="description" content="Dump and store your ideas in a neon vortex." />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
+  <!-- iOS "Add to Home Screen": fullscreen standalone app on black -->
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="Vortex" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="format-detection" content="telephone=no" />
+  <title>Vortex</title>
+  <meta name="claude:search" content="Vortex is an idea-capture app with a 3D neon streak tornado on a pure black background. You type an idea and it flies into the tornado and orbits there; Enter dives through a rainbow wormhole that forks into an Ideas space of glowing cards and an encrypted Learning Vault. A WebGL Three.js app, like a glowing cyclone, warp tunnel and notes vault." />
+</head>
+<body>
+  <canvas id="scene" aria-hidden="true"></canvas>
+
+  <header class="brand">VORTEX</header>
+  <div class="top-actions">
+    <button id="install" class="pill-btn" type="button" hidden>Install app</button>
+    <button id="sound" class="icon-btn" type="button" aria-pressed="false" aria-label="Sound off" title="Sound"></button>
+  </div>
+  <div id="ios-hint" class="ios-hint" role="dialog" aria-label="Install on iPhone" hidden>
+    <p>Install Vortex: tap <strong>Share</strong> <svg class="ico inline" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M8 7l4-4 4 4M5 11v9h14v-9"/></svg> in Safari, then <strong>Add to Home Screen</strong>.</p>
+    <button class="btn ghost" type="button" id="ios-hint-close">Got it</button>
+  </div>
+
+  <section id="home" aria-label="Drop ideas">
+    <button id="enter" class="enter-btn" type="button">
+      <span>Enter</span><span id="enter-count" class="badge" hidden></span>
+    </button>
+    <form id="drop" class="drop" autocomplete="off">
+      <input id="drop-input" type="text" maxlength="200" placeholder="Drop an idea…" aria-label="Drop an idea" enterkeyhint="send" autocapitalize="sentences" />
+      <button type="submit" class="drop-send" aria-label="Send idea into the vortex">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
+      </button>
+    </form>
+  </section>
+
+  <nav id="fork" class="fork" aria-label="Choose a destination"></nav>
+  <div id="fps" hidden></div>
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
