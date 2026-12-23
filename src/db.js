@@ -50,6 +50,15 @@ function run(db, store, mode, fn) {
   });
 }
 
+// Asks the browser to keep our data when the device runs low on space. Asked once
+// per launch, after something is saved: by then there is data worth protecting.
+let askedToPersist = false;
+function protectStorage() {
+  if (askedToPersist) return;
+  askedToPersist = true;
+  try { navigator.storage?.persist?.().catch(() => {}); } catch { /* not supported */ }
+}
+
 export async function getAll(store) {
   const db = await open();
   if (useMemory) return [...memory[store].values()].map((v) => structuredClone(v));
@@ -66,12 +75,14 @@ export async function put(store, value) {
   const db = await open();
   if (useMemory) { memory[store].set(value.id, structuredClone(value)); return; }
   await run(db, store, 'readwrite', (s) => s.put(value));
+  protectStorage();
 }
 
 export async function putMany(store, values) {
   const db = await open();
   if (useMemory) { values.forEach((v) => memory[store].set(v.id, structuredClone(v))); return; }
   await run(db, store, 'readwrite', (s) => { values.forEach((v) => s.put(v)); return null; });
+  protectStorage();
 }
 
 export async function removeMany(store, ids) {
