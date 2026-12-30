@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { palette } from './funnel.js';
+import { colorAt } from './colors.js';
 import { glowTexture, spriteGlsl } from './glow.js';
 
 /*
@@ -68,7 +68,7 @@ export class Flight {
     this.done = false;
     this.side = Math.random() < 0.5 ? -1 : 1;
 
-    const rgb = palette(idea.orbitT);
+    const rgb = colorAt(idea.orbitT);
     this.color = new THREE.Color(rgb[0], rgb[1], rgb[2]);
 
     const { tex, aspect } = textTexture(idea.title, rgb);

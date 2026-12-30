@@ -10,7 +10,8 @@ import { Flight } from './flight.js';
 import { Wormhole, PORTALS, PORTAL_Z } from './wormhole.js';
 import { Space } from './space.js';
 import { Dust } from './dust.js';
-import { BOTTOM, HEIGHT, funnelCenter, mouth } from './funnel.js';
+import { Sparkles } from './sparkles.js';
+import { BOTTOM, HEIGHT, T_BALL, funnelCenter, mouth } from './funnel.js';
 import { Interaction } from './interact.js';
 import { loadIdeas, addIdea, allIdeas, onIdeasChange } from './ideas.js';
 import { createIdeasScreen } from './ui/ideas.js';
@@ -65,7 +66,8 @@ vortexScene.add(tornado.group);
 // low-res mips, upscaled). Their own soft-glow texture gives them the glow.
 const overlayScene = new THREE.Scene();
 const overlayGroup = new THREE.Group();      // mirrors tornado.group's transform
-overlayGroup.add(comets.points);
+const sparkles = new Sparkles({ count: isMobile ? 190 : 320 });
+overlayGroup.add(comets.points, sparkles.points);
 overlayScene.add(overlayGroup);
 const dust = new Dust({ count: isMobile ? 350 : 600 });
 overlayScene.add(dust.points);
@@ -133,7 +135,7 @@ function setFov(f) {
   camera.updateProjectionMatrix();
   const h = window.innerHeight * dpr;
   pxPerUnit = h / (2 * Math.tan(THREE.MathUtils.degToRad(f) / 2));
-  tornado.setViewport(pxPerUnit, window.innerWidth * dpr, h, dpr);
+  tornado.setViewport(window.innerWidth * dpr, h, dpr);
 }
 function setVoidFov(f) {
   if (Math.abs(f - vcam.fov) < 1e-4) return;
@@ -165,10 +167,6 @@ function resize() {
   const k = THREE.MathUtils.smoothstep(camera.aspect, 0.6, 1.3);
   const R = THREE.MathUtils.clamp(visW * THREE.MathUtils.lerp(0.62, 0.38, k), 3.6, 10);
   mouth.value = R - 0.34;
-  // the tip burst was tuned at the old, closer framing: keep its on-screen size
-  const t25 = Math.tan(THREE.MathUtils.degToRad(25));
-  const oldVisH = 2 * t25 * Math.max(8.8 / 2 / t25, 5.4 / 2 / (t25 * camera.aspect));
-  tornado.setTipScale(visH / oldVisH);
   const f0 = fov;
   fov = -1;            // force the viewport refresh
   setFov(f0);
@@ -357,9 +355,10 @@ function setMode(m) {
   document.body.dataset.mode = m;
 }
 
+/** The middle of the black ball at the base. */
 function tipPosition(out) {
-  funnelCenter(0, time, out);
-  out.y = BOTTOM;
+  funnelCenter(T_BALL, time, out);
+  out.y = BOTTOM + HEIGHT * T_BALL;
   return tornado.group.localToWorld(out);
 }
 
@@ -379,7 +378,7 @@ function homePose() {
 // from its far end (screen centre) outward, so the tip's light becomes the tunnel.
 const DIVE = 2.5;
 const SEG1_START = 0.12, SEG1_END = 1.05;
-const T_ENTRY = 1.22, T_END = 0.06;     // axis heights: above the mouth -> just above the tip
+const T_ENTRY = 1.22, T_END = 0.33;     // axis heights: above the mouth -> just above the black ball
 const CREST_V = 0.12;                   // slow crest over the mouth before the plunge
 const pose = { fov: HOME_FOV, shake: 0, roll: 0, blur: 0, gain: 1 };
 
@@ -421,6 +420,7 @@ function divePose(tau) {
     const t = lerp(T_ENTRY, T_END, s);
     axisPoint(t, camera.position);
     axisPoint(t - 0.28, lookTmp);
+    lookTmp.lerp(tipPosition(pathCtrl), smooth(x, 0.05, 0.5));      // the black ball moves to the centre of the view
     pose.fov = lerp(52, 88, x * x);                 // widens with speed
     pose.shake = 0.0015 + 0.009 * x * x;            // and shakes a little
     pose.roll = 1.1 * x ** 2.5;                     // caught by the spin
@@ -597,9 +597,9 @@ function update(dt) {
       // cross-fade: both scenes render, the wormhole opens out of the tip's light
       showVortex = true;
       if (mt > DIVE - 0.8) { showVoid(); showVoidScene = true; }
-      tornado.fade = 1 - smooth(mt, DIVE - 0.4, DIVE);
-      wormhole.fade = smooth(mt, DIVE - 0.75, DIVE - 0.2);
-      wormhole.open = 0.9 * smooth(mt, DIVE - 0.75, DIVE);
+      tornado.fade = 1 - smooth(mt, DIVE - 0.32, DIVE);
+      wormhole.fade = smooth(mt, DIVE - 0.62, DIVE - 0.12);        // the tunnel opens inside the black
+      wormhole.open = 0.9 * smooth(mt, DIVE - 0.62, DIVE);
       wormhole.range = 0.34;                                       // the hot colours around the tip
       vcam.position.set(0, 0, 0);
       vcam.rotation.set(0, 0, pose.roll);
@@ -766,10 +766,6 @@ function update(dt) {
   interaction.update(dt);
   tornado.hover = tipHover;
 
-  // the core fades as the camera closes in on it (never a white screen)
-  tipPosition(tipWorld);
-  tornado.coreVis = smooth(camera.position.distanceTo(tipWorld), 0.9, 4.5);
-
   // camera velocity -> motion blur (speed lines) in the tornado shader
   if (dt > 0) {
     camInst.subVectors(camera.position, camPrev).divideScalar(dt);
@@ -782,6 +778,7 @@ function update(dt) {
   tornado.uniforms.uGain.value = pose.gain;
   dust.uniforms.uFade.value = tornado.fade;
   comets.uniforms.uFade.value = tornado.fade;
+  sparkles.uniforms.uFade.value = tornado.fade;
 
   // passes: render only what is visible; both during cross-fades
   vortexPass.enabled = showVortex;
@@ -931,6 +928,7 @@ function tick(dt) {
     overlayGroup.quaternion.copy(tornado.group.quaternion);
     tornado.update(dt, time);
     dust.update(time, pxPerUnit);
+    sparkles.update(time, tornado.phase, pxPerUnit, dpr, tipHover);
     comets.update(tornado.phase, time, tornado.grow, pxPerUnit);
     for (let i = flights.length - 1; i >= 0; i--) {
       const f = flights[i];
