@@ -9,6 +9,7 @@ npm install
 npm run dev        # http://localhost:5173 (also on your LAN via --host)
 npm run build      # production build in dist/
 npm run preview    # serve dist/ at http://localhost:4173 (service worker active)
+npm run build:pages # build into app/, which GitHub Pages serves at /vortex/app/
 ```
 
 Frame counter: press **F** (desktop) or tap the VORTEX logo three times

@@ -19,8 +19,17 @@ function serviceWorker() {
   };
 }
 
+// Drops the "go to ./app/" script of the source page from the built page.
+function builtPage() {
+  return {
+    name: 'vortex-built-page',
+    apply: 'build',
+    transformIndexHtml: (html) => html.replace(/\s*<!-- source only[^]*?<\/script>/, ''),
+  };
+}
+
 export default defineConfig({
   base: './',
-  plugins: [serviceWorker()],
+  plugins: [serviceWorker(), builtPage()],
   build: { target: 'es2020' },
 });
