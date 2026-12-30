@@ -16,6 +16,8 @@ import { Interaction } from './interact.js';
 import { loadIdeas, addIdea, allIdeas, onIdeasChange } from './ideas.js';
 import { createIdeasScreen } from './ui/ideas.js';
 import { createVaultScreen } from './vault/ui.js';
+import { createWordsScreen } from './ui/words.js';
+import { loadWords, onWordsChange, todaysWords } from './words.js';
 import { createMapView, MAP_FOV } from './map/view.js';
 import { loadLinks } from './links.js';
 import { anyEditorOpen, closeEditors } from './nav.js';
@@ -121,7 +123,7 @@ composer.addPass(new ShaderPass({
 composer.addPass(new OutputPass());
 
 // ============================================================ sizing
-const labelX = [NaN, NaN], labelY = [NaN, NaN];   // fork label positions last written
+const labelX = PORTALS.map(() => NaN), labelY = PORTALS.map(() => NaN);   // fork label positions last written
 let baseDist = 14;
 let pxPerUnit = 800;
 const HOME_FOV = 36;   // narrow lens: less perspective ballooning of the wide mouth
@@ -156,7 +158,7 @@ function resize() {
   vcam.updateProjectionMatrix();
   labelCam.aspect = w / h;
   labelCam.updateProjectionMatrix();
-  labelX[0] = labelX[1] = NaN;
+  labelX.fill(NaN);
   vPxPerUnit = (h * dpr) / (2 * Math.tan(THREE.MathUtils.degToRad(vcam.fov) / 2));
   const vFov = THREE.MathUtils.degToRad(HOME_FOV);
   // the whole funnel fills the height: tip just above the input, mouth at the top edge
@@ -227,8 +229,20 @@ const forkBtns = PORTALS.map((p) => {
 const ideasScreen = createIdeasScreen({ onBack: () => goHome(), onMap: () => enterMap() });
 const vaultScreen = createVaultScreen({ onBack: () => goHome(), onMap: () => enterMap() });
 const mapView = createMapView({ canvas, camera: vcam, onBack: () => exitMap() });
+const wordsScreen = createWordsScreen({ onBack: () => goHome() });
+const screens = { ideas: ideasScreen, vault: vaultScreen, words: wordsScreen };
 mapScene.add(mapView.group);
-document.body.append(ideasScreen.el, vaultScreen.el, mapView.el);
+document.body.append(ideasScreen.el, vaultScreen.el, wordsScreen.el, mapView.el);
+// the Vocabulary Vault's label counts the words waiting for practice today
+const dueBadge = document.createElement('span');
+dueBadge.className = 'badge';
+forkBtns[PORTALS.findIndex((p) => p.key === 'words')].append(dueBadge);
+function showDue() {
+  const n = todaysWords().length;
+  dueBadge.textContent = n ? String(n) : '';
+  dueBadge.hidden = !n;
+}
+onWordsChange(showDue);
 if (params.has('graph')) mapView.setDemo(Math.min(20000, Number(params.get('graph')) || 1200));
 
 // sound toggle
@@ -321,7 +335,7 @@ function finishFlights() {
 }
 
 // ============================================================ state machine
-//  home -> dive -> tunnel -> fork -> steer -> ideas|vault -> back -> emerge -> home
+//  home -> dive -> tunnel -> fork -> steer -> ideas|words|vault -> back -> emerge -> home
 //  ideas|vault -> mapIn -> map -> mapOut -> ideas|vault
 let mode = 'home';
 let mt = 0;                 // time in current mode
@@ -343,7 +357,7 @@ const camPrev = new THREE.Vector3();
 const camVel = new THREE.Vector3();
 const camInst = new THREE.Vector3();
 const tipNdc = new THREE.Vector3();
-const STABLE_MODES = new Set(['home', 'tunnel', 'fork', 'ideas', 'vault', 'map']);
+const STABLE_MODES = new Set(['home', 'tunnel', 'fork', 'ideas', 'vault', 'words', 'map']);
 let settleTimer = 1;        // adaptive quality ignores the first moments of a mode
 let tipHover = 0;
 let rollEnd = 0;
@@ -473,8 +487,7 @@ function choose(key) {
 }
 
 function goHome() {
-  if (mode === 'ideas') ideasScreen.hide();
-  else if (mode === 'vault') vaultScreen.hide();
+  if (screens[mode]) screens[mode].hide();
   else if (mode !== 'fork' && mode !== 'tunnel') return;
   setMode('back');
   sound.dive();
@@ -510,7 +523,7 @@ function exitMap(fromHistory = false) {
 // Android back button / browser back: leave the map / the space instead of the app
 window.addEventListener('popstate', () => {
   if (mode === 'map' || mode === 'mapIn') exitMap(true);
-  else if (mode === 'ideas' || mode === 'vault') goHome();
+  else if (screens[mode]) goHome();
 });
 
 window.addEventListener('keydown', (e) => {
@@ -521,7 +534,7 @@ window.addEventListener('keydown', (e) => {
     if (mode === 'map' || mode === 'mapIn') { if (!typing) exitMap(); else document.activeElement.blur(); return; }
     if (mode === 'ideas' && ideasScreen.editing) ideasScreen.closeEditor();
     else if (mode === 'vault' && vaultScreen.editing) vaultScreen.closeEditor();
-    else if (['ideas', 'vault', 'fork', 'tunnel'].includes(mode)) goHome();
+    else if (screens[mode] || mode === 'fork' || mode === 'tunnel') goHome();
     else if (mode === 'home' && typing) dropInput.blur();
     return;
   }
@@ -537,6 +550,7 @@ window.addEventListener('keydown', (e) => {
   if (mode === 'fork' || mode === 'tunnel') {
     if (e.key === 'ArrowLeft' || e.key === '1') choose('ideas');
     if (e.key === 'ArrowRight' || e.key === '2') choose('vault');
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === '3') choose('words');
   }
 });
 
@@ -554,12 +568,12 @@ function arrive(key) {
 }
 function showScreen(key) {
   setMode(key);
-  if (key === 'ideas') ideasScreen.show(); else vaultScreen.show();
+  screens[key].show();
 }
 
 let showVortex = true;
 let showVoidScene = false;
-const labelHalfW = [0, 0];
+const labelHalfW = PORTALS.map(() => 0);
 let forkShown = false;
 
 function update(dt) {
@@ -651,7 +665,7 @@ function update(dt) {
       // fly into the chosen portal; its glow gives way to open space (no flash)
       const k = mt / STEER;
       const s = ease(Math.min(1, k * 1.3));
-      vcam.position.set(lerp(steerFrom.x, chosen.mesh.position.x, s), lerp(steerFrom.y, 0, s), lerp(0, PORTAL_Z + 0.6, easeIn(k)));
+      vcam.position.set(lerp(steerFrom.x, chosen.mesh.position.x, s), lerp(steerFrom.y, chosen.mesh.position.y, s), lerp(0, PORTAL_Z + 0.6, easeIn(k)));
       vcam.rotation.set(0, 0, 0);
       space.group.position.copy(vcam.position);
       setVoidFov(62 + 18 * Math.sin(Math.PI * Math.min(1, k)));
@@ -662,7 +676,7 @@ function update(dt) {
         p.alpha = p === chosen ? 1 - smooth(k, 0.72, 1.0) : 1 - smooth(k, 0, 0.45);
       }
       wormhole.fade = 1 - smooth(k, 0.45, 1.0);
-      space.fade = smooth(k, 0.35, 1.0) * (chosen.key === 'vault' ? 0.55 : 1);
+      space.fade = smooth(k, 0.35, 1.0) * (chosen.key === 'ideas' ? 1 : 0.55);
       if (k >= 1) {
         wormhole.group.visible = false;
         wormhole.fade = 0;
@@ -676,9 +690,10 @@ function update(dt) {
       break;
     }
     case 'ideas':
+    case 'words':
     case 'vault': {
       showVortex = false; showVoidScene = true;
-      { const target = mode === 'vault' ? 0.55 : 1; space.fade += Math.sign(target - space.fade) * Math.min(Math.abs(target - space.fade), dt * 1.2); }
+      { const target = mode === 'ideas' ? 1 : 0.55; space.fade += Math.sign(target - space.fade) * Math.min(Math.abs(target - space.fade), dt * 1.2); }
       vcam.position.set(0, 0, 0);
       vcam.rotation.set(-pointer.y * 0.04, -pointer.x * 0.06, 0);
       break;
@@ -962,6 +977,7 @@ settleTimer = 1.5;          // let shaders compile before judging the frame rate
 if (qLevel !== TOP) applyQuality(qLevel);
 loadIdeas().then(() => syncComets(true)).catch((e) => console.error(e));
 loadLinks().catch((e) => console.error(e));
+loadWords().catch((e) => console.error(e));
 requestAnimationFrame(frame);
 setupPWA();
 if (reducedMotion) document.documentElement.classList.add('reduce-motion');

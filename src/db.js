@@ -7,16 +7,32 @@
 //   vaultMeta  – KDF salt/params + an encrypted verifier (never the passcode or key)
 //   links      – connections between two ideas (plain, like the ideas themselves)
 //   vaultLinks – connections that involve a vault entry, ciphertext only: { id, iv, ct }
+//   words      – Vocabulary Vault words (plain), in a database of their own
 
 // Storage name from before the app was renamed to Vortex. Changing it would
 // orphan everyone's saved ideas and vault, so it stays.
 const DB_NAME = 'idea-vortex';
 const VERSION = 3;
+// Added later as a separate database: raising the version of the first one could lock
+// people out of their ideas while an older copy of the app is still open.
+const WORDS_DB = 'vortex-words';
 let dbPromise = null;
+let wordsPromise = null;
 let useMemory = false;
-const memory = { ideas: new Map(), vault: new Map(), vaultMeta: new Map(), links: new Map(), vaultLinks: new Map() };
+const memory = { ideas: new Map(), vault: new Map(), vaultMeta: new Map(), links: new Map(), vaultLinks: new Map(), words: new Map() };
 
-function open() {
+function openWords() {
+  wordsPromise ||= new Promise((resolve, reject) => {
+    const req = indexedDB.open(WORDS_DB, 1);
+    req.onupgradeneeded = () => req.result.createObjectStore('words', { keyPath: 'id' });
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  }).catch((err) => { console.warn('Words will not persist', err); useMemory = true; return null; });
+  return wordsPromise;
+}
+
+function open(store) {
+  if (store === 'words') return openWords();
   if (dbPromise) return dbPromise;
   dbPromise = new Promise((resolve, reject) => {
     let req;
@@ -60,26 +76,26 @@ function protectStorage() {
 }
 
 export async function getAll(store) {
-  const db = await open();
+  const db = await open(store);
   if (useMemory) return [...memory[store].values()].map((v) => structuredClone(v));
   return (await run(db, store, 'readonly', (s) => s.getAll())) || [];
 }
 
 export async function get(store, id) {
-  const db = await open();
+  const db = await open(store);
   if (useMemory) return structuredClone(memory[store].get(id));
   return run(db, store, 'readonly', (s) => s.get(id));
 }
 
 export async function put(store, value) {
-  const db = await open();
+  const db = await open(store);
   if (useMemory) { memory[store].set(value.id, structuredClone(value)); return; }
   await run(db, store, 'readwrite', (s) => s.put(value));
   protectStorage();
 }
 
 export async function putMany(store, values) {
-  const db = await open();
+  const db = await open(store);
   if (useMemory) { values.forEach((v) => memory[store].set(v.id, structuredClone(v))); return; }
   await run(db, store, 'readwrite', (s) => { values.forEach((v) => s.put(v)); return null; });
   protectStorage();
@@ -87,19 +103,19 @@ export async function putMany(store, values) {
 
 export async function removeMany(store, ids) {
   if (!ids.length) return;
-  const db = await open();
+  const db = await open(store);
   if (useMemory) { ids.forEach((id) => memory[store].delete(id)); return; }
   await run(db, store, 'readwrite', (s) => { ids.forEach((id) => s.delete(id)); return null; });
 }
 
 export async function remove(store, id) {
-  const db = await open();
+  const db = await open(store);
   if (useMemory) { memory[store].delete(id); return; }
   await run(db, store, 'readwrite', (s) => s.delete(id));
 }
 
 export async function clear(store) {
-  const db = await open();
+  const db = await open(store);
   if (useMemory) { memory[store].clear(); return; }
   await run(db, store, 'readwrite', (s) => s.clear());
 }

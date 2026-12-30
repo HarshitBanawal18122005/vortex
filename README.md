@@ -1,7 +1,7 @@
 # Vortex
 
 Drop ideas into a neon 3D tornado whose colours never stop changing, dive through a wormhole, and land in your
-**Ideas** space or your encrypted **Learning Vault**. Vite + vanilla JS + Three.js,
+**Ideas** space, your **Vocabulary Vault** or your encrypted **Learning Vault**. Vite + vanilla JS + Three.js,
 offline-first PWA, everything stored on-device in IndexedDB.
 
 ```bash
@@ -32,9 +32,10 @@ quality level), `?dpr=1` (fix resolution), `?n=8000` (streak count), `?nobloom`.
    stream past as speed lines (motion blur from the camera's velocity), with a
    little shake and a widening FOV; the black ball fills the view like a black
    hole and a tunnel of fine streaks, in the tornado's current colours, opens
-   inside it (both scenes render during the cross-fade). It forks into two portals:
-   **Ideas** (cyan) and **Learning Vault** (amber). Tap a portal or label, or use
-   ←/→ (or 1/2). Esc goes back.
+   inside it (both scenes render during the cross-fade). It forks into three portals:
+   **Ideas** (cyan), **Vocabulary Vault** (green) and **Learning Vault** (amber), in a
+   row or, on a portrait phone, a triangle. Tap a portal or label, or use ←/↓/→
+   (or 1/3/2). Esc goes back.
 3. **Ideas**: floating glowing cards, colour-matched to their orbit in the
    tornado. Search, pinned first, tap to edit title/notes, pin, delete.
 4. **Learning Vault**: passcode lock with ring-unlock animation; entries with
@@ -52,6 +53,17 @@ quality level), `?dpr=1` (fix resolution), `?n=8000` (streak count), `?nobloom`.
 
 Back (button, Esc, or the Android/browser back gesture) flies out through the
 tunnel to the tornado.
+
+6. **Vocabulary Vault**: English and Russian words with meaning, example, your own
+   sentence and how to say it. Typing a word looks it up (typing Cyrillic switches to
+   Russian); everything it fills in can be edited. Search, filter by language or
+   *Still learning*, tap a card to flip it, *Listen* to hear it.
+   **Practice**: up to 10 words a day. *Knew it* brings a word back after 1, 3, 7, 14
+   and 30 days; *Forgot* shows it once more and starts it over tomorrow. The portal's
+   label shows how many words are waiting.
+   Words are plain records in their own IndexedDB database (`vortex-words`). Meanings
+   come from Wiktionary (CC BY-SA 4.0) via [FreeDictionaryAPI.com](https://freedictionaryapi.com);
+   only the word itself is sent. Everything else works offline.
 
 ## Connections
 
@@ -159,11 +171,13 @@ src/
   wormhole.js      streak tunnel, fork portals
   space.js         starfield behind the Ideas/Vault screens
   ideas.js         ideas store
+  words.js         vocabulary store and practice schedule
+  dictionary.js    online word lookup
   links.js         connections (plain idea links + encrypted vault links)
   nav.js           open any entry's card from anywhere
   map/             brain map: renderer, force layout (+ worker), view / controls
   db.js            IndexedDB layer (with in-memory fallback)
-  ui/              shared DOM helpers, Ideas screen, linking UI (connect.js)
+  ui/              shared DOM helpers, Ideas and Vocabulary screens, linking UI (connect.js)
   vault/           crypto, encrypted store, markdown renderer, Vault screen
   sound.js         optional synthesized sound (off by default)
   pwa.js           service worker registration + install button

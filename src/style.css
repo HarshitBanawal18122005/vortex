@@ -9,6 +9,7 @@
   --surface-2: rgba(255, 255, 255, 0.05);
   --ideas: #4fd8ff;
   --vault: #ffb347;
+  --words: #5df08c;
   --danger: #ff5d5d;
   --radius: 14px;
   --sat: env(safe-area-inset-top, 0px);
@@ -166,6 +167,8 @@ body:not([data-mode="home"]) #home { opacity: 0; transform: translateY(16px); po
 }
 .fork-btn.ideas { --fc: var(--ideas); }
 .fork-btn.vault { --fc: var(--vault); }
+.fork-btn.words { --fc: var(--words); }
+.fork-btn .badge { display: inline-block; margin: 0 -6px 0 10px; background: var(--words); color: #000; }
 .fork-btn.hover, .fork-btn:hover { background: color-mix(in srgb, var(--fc) 22%, #000); box-shadow: 0 0 30px color-mix(in srgb, var(--fc) 65%, transparent); }
 
 /* ============================================================ screens */
@@ -433,6 +436,64 @@ body:not([data-mode="home"]) #home { opacity: 0; transform: translateY(16px); po
   .ed-row.top .ed-label { padding-top: 0; }
 }
 
+/* ============================================================ vocabulary vault */
+.words-screen, .words-wrap { --c: var(--words); --glow: rgba(70, 230, 130, 0.16); }
+.words-screen .btn.primary, .words-wrap .btn.primary { background: var(--words); }
+.words-head { max-width: 1200px; margin: 0 auto 16px; display: grid; gap: 12px; }
+.words-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.words-note { color: var(--muted); font-size: 13px; }
+.words-screen .chip.active { background: var(--words); border-color: var(--words); }
+.word-card .card-title { font-size: 20px; }
+.steps { display: inline-flex; gap: 4px; margin-left: auto; }
+.steps i { width: 6px; height: 6px; border-radius: 50%; background: rgba(255, 255, 255, 0.16); }
+.steps i.on { background: var(--words); }
+
+/* flip card */
+.sheet-wrap.stage-wrap { background: rgba(0, 0, 0, 0.92); align-items: center; padding: calc(var(--sat) + 12px) calc(var(--sar) + 16px) calc(var(--sab) + 12px) calc(var(--sal) + 16px); }
+.stage { width: min(460px, 100%); display: grid; gap: 14px; }
+.stage .sheet-head { min-height: 40px; margin: 0; }
+.flip { height: min(380px, 52vh); perspective: 1400px; cursor: pointer; border-radius: 20px; }
+.flip-in { position: relative; height: 100%; transform-style: preserve-3d; transition: transform .55s cubic-bezier(.3, .8, .3, 1); }
+.flip.on .flip-in { transform: rotateY(180deg); }
+.flip.swap .flip-in { transition: none; }
+.face {
+  position: absolute; inset: 0; padding: 26px 24px; border-radius: 20px; overflow-y: auto; overscroll-behavior: contain;
+  -webkit-backface-visibility: hidden; backface-visibility: hidden;
+  background: #0a0d0b; border: 1px solid color-mix(in srgb, var(--words) 45%, transparent);
+  box-shadow: 0 0 50px var(--glow), inset 0 0 40px color-mix(in srgb, var(--words) 6%, transparent);
+  overflow-wrap: anywhere;
+}
+/* the face turned away is also hidden, for browsers that ignore backface-visibility on scrollers */
+.flip.on .front, .flip:not(.on) .reverse { visibility: hidden; }
+.flip:not(.swap) .face { transition: visibility 0s .2s; }
+.front { display: grid; align-content: center; justify-items: center; gap: 10px; text-align: center; }
+.face-kind, .face-label { font-size: 12px; color: var(--muted); }
+.face-word { font-size: clamp(30px, 9vw, 46px); font-weight: 650; line-height: 1.15; }
+.face-say { color: var(--words); font-size: 16px; }
+.reverse { transform: rotateY(180deg); display: flex; flex-direction: column; gap: 16px; }
+.reverse > :first-child { margin-top: auto; }
+.reverse > :last-child { margin-bottom: auto; }
+.face-meaning { font-size: 20px; font-weight: 600; line-height: 1.4; }
+.stage-actions { display: flex; gap: 8px; align-items: center; min-height: 46px; }
+.stage-actions .btn { height: 46px; }
+.stage-end { width: 100%; display: grid; justify-items: center; gap: 12px; padding: 30px 0; text-align: center; }
+.stage-end .btn { min-width: 160px; }
+
+/* add / edit */
+.word-row { display: flex; gap: 10px; flex-wrap: wrap; }
+.word-row .segmented { height: 48px; }
+.word-row .seg { height: 100%; }
+.field.word-in { flex: 1 1 200px; height: 48px; font-size: 20px; font-weight: 600; }
+.word-status { min-height: 20px; font-size: 13px; color: var(--muted); }
+.word-status a { color: var(--words); }
+.sense-list { display: grid; gap: 4px; max-height: 190px; overflow-y: auto; flex: none; }
+.sense-list:empty { display: none; }
+.sense { display: flex; gap: 8px; padding: 8px 12px; border-radius: 10px; text-align: left; font-size: 14px; line-height: 1.4; border: 1px solid transparent; color: var(--muted); }
+.sense i { font-style: normal; font-size: 12px; line-height: 20px; opacity: .8; flex: none; }
+.sense:hover { background: rgba(255, 255, 255, 0.05); }
+.sense[aria-pressed="true"] { color: var(--ink); border-color: color-mix(in srgb, var(--words) 55%, transparent); background: color-mix(in srgb, var(--words) 8%, transparent); }
+.field.area { height: auto; padding: 10px 14px; color: var(--ink); resize: vertical; line-height: 1.45; }
+
 /* ============================================================ connections */
 .btn.small { height: 32px; padding: 0 12px; font-size: 13px; gap: 6px; }
 .btn.small .ico { width: 15px; height: 15px; }
@@ -559,6 +620,7 @@ body[data-mode="map"] #scene:active { cursor: grabbing; }
 
 /* ============================================================ reduced motion */
 .reduce-motion .card { animation: none; }
+.reduce-motion .flip-in { transition: none; }
 @media (prefers-reduced-motion: reduce) {
   .card { animation: none; transition-duration: .01s; }
   .rings .ring { animation-duration: 40s !important; }

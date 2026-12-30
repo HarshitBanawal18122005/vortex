@@ -4,9 +4,10 @@ import { glowTexture } from './glow.js';
 import { hues, hueColor } from './colors.js';
 
 /*
- * The tunnel behind the tornado's tip, ending in a fork of two portals:
- *   left  = Ideas          (cool cyan/blue)
- *   right = Learning Vault (warm amber/gold)
+ * The tunnel behind the tornado's tip, ending in a fork of three portals:
+ *   left   = Ideas            (cool cyan/blue)
+ *   middle = Vocabulary Vault (green; below the other two on narrow screens)
+ *   right  = Learning Vault   (warm amber/gold)
  *
  * Uniforms driven from main.js:
  *   uFade   0..1  overall visibility (for crossfades)
@@ -16,8 +17,9 @@ import { hues, hueColor } from './colors.js';
 
 export const PORTAL_Z = -8;
 export const PORTALS = [
-  { key: 'ideas', label: 'Ideas', x: -1.45, hueA: new THREE.Color(0.0, 0.85, 1.0), hueB: new THREE.Color(0.15, 0.3, 1.0) },
-  { key: 'vault', label: 'Learning Vault', x: 1.45, hueA: new THREE.Color(1.0, 0.75, 0.1), hueB: new THREE.Color(1.0, 0.3, 0.05) },
+  { key: 'ideas', label: 'Ideas', side: -1, hueA: new THREE.Color(0.0, 0.85, 1.0), hueB: new THREE.Color(0.15, 0.3, 1.0) },
+  { key: 'words', label: 'Vocabulary Vault', side: 0, hueA: new THREE.Color(0.05, 1.0, 0.22), hueB: new THREE.Color(0.0, 0.6, 0.35) },
+  { key: 'vault', label: 'Learning Vault', side: 1, hueA: new THREE.Color(1.0, 0.75, 0.1), hueB: new THREE.Color(1.0, 0.3, 0.05) },
 ];
 
 /*
@@ -196,7 +198,7 @@ export class Wormhole {
         uniforms, vertexShader: portalVert, fragmentShader: portalFrag,
         transparent: true, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending,
       }));
-      mesh.position.set(def.x, 0, PORTAL_Z);
+      mesh.position.set(0, 0, PORTAL_Z);         // placed by layout()
       mesh.renderOrder = 2;
       this.group.add(mesh);
       return { ...def, mesh, uniforms, hover: 0, targetHover: 0, baseScale: 1, alpha: 1 };
@@ -214,18 +216,19 @@ export class Wormhole {
   set fork(v) { this.uniforms.uFork.value = v; }
   get fork() { return this.uniforms.uFork.value; }
 
-  /** Fit both portals into the visible width (portrait phones are narrow). */
+  /** All in a row, or a triangle where the row doesn't fit (portrait phones). */
   layout(camera) {
     const dist = -PORTAL_Z;
     const halfH = Math.tan(THREE.MathUtils.degToRad(62) / 2) * dist;
     const halfW = halfH * camera.aspect;
-    const sep = Math.min(1.45, halfW * 0.5);
-    const size = Math.min(1, (sep * 2 - 0.25) / 2.4);
+    const row = halfW > 4.1;
+    const sep = row ? 2.75 : Math.min(1.45, halfW * 0.5);
+    const size = row ? 1 : Math.min(1, (sep * 2 - 0.25) / 2.4);
     for (const p of this.portals) {
-      p.mesh.position.x = Math.sign(p.x) * sep;
+      p.mesh.position.x = p.side * sep;
+      p.mesh.position.y = row ? 0 : p.side ? 1.55 : -1.3;
       p.baseScale = size;
     }
-    return sep;
   }
 
   setViewport(width, height, pixelRatio) {
@@ -262,7 +265,7 @@ export class Wormhole {
       p.uniforms.uHover.value = p.hover;
       p.uniforms.uAlpha.value = this.fork * this.fade * p.alpha;
       p.mesh.quaternion.copy(camera.quaternion);   // always face the viewer
-      const pulse = 1 + 0.03 * Math.sin(time * 3 + p.x);
+      const pulse = 1 + 0.03 * Math.sin(time * 3 + p.side);
       p.mesh.scale.setScalar((p.baseScale || 1) * pulse * (1 + 0.12 * p.hover));
     }
   }
