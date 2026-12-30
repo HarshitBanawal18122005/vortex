@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { glowTexture, spriteGlsl } from './glow.js';
+import { hues } from './colors.js';
 import { glsl as funnelGlsl, BOTTOM, HEIGHT, ZQ, mouth, funnelRadius, funnelCenter, funnelOmega } from './funnel.js';
 
 /*
@@ -81,6 +82,7 @@ export class Comets {
       uScale: { value: 500 },
       uSize: { value: 0.1 },
       uMouth: mouth,
+      uHue: hues,
       uFade: { value: 1 },
       uTrailLen: { value: TRAIL_LEN },
       uSprite: { value: glowTexture() },

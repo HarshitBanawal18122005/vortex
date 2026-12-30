@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { glsl as funnelGlsl, BOTTOM, HEIGHT, TILT, mouth, funnelCenter } from './funnel.js';
 import { glowTexture } from './glow.js';
+import { hues, hueColor } from './colors.js';
 
 /*
  * GPU streak tornado.
@@ -215,7 +216,9 @@ const vertexShader = /* glsl */ `
       // hair-thin fibres: 1-2 px wide, tapering to the tail
       halfPx = uLinePx * (0.45 + 0.55 * hash(aData.x * 3.7)) * (0.35 + 0.65 * pow(1.0 - k, 0.7));
       if (aKind > 2.5) halfPx *= 1.4;
-      thin = 1.0;
+      // under about a pixel a line breaks into dots: draw it a pixel wide and dimmer instead
+      thin = min(1.0, halfPx / 0.62);
+      halfPx = max(halfPx, 0.62);
     }
     c0.xy += nrm * aRib.y * halfPx / (uRes * 0.5) * c0.w;
     gl_Position = c0;
@@ -225,19 +228,19 @@ const vertexShader = /* glsl */ `
     float head = pow(1.0 - k, 6.0);
     if (aKind > 1.5 && aKind < 2.5) {
       float s = t;
-      col = mix(vec3(1.0, 0.95, 0.8), vec3(1.0, 0.45, 0.05), smoothstep(0.0, 0.2, s));
-      col = mix(col, vec3(1.0, 0.08, 0.25), smoothstep(0.2, 0.6, s));
+      col = mix(vec3(1.0, 0.96, 0.9), hueColor(uHue[0]), smoothstep(0.0, 0.2, s));
+      col = mix(col, hueColor(uHue[0] - 28.0), smoothstep(0.2, 0.6, s));
       intensity = 3.0;
     } else if (aKind > 2.5) {
-      col = mix(vec3(0.0, 0.85, 1.0), vec3(0.12, 0.35, 1.0), hash(aData.x * 5.1));
-      col = mix(col, vec3(0.7, 0.95, 1.0), 0.25 * step(0.8, hash(aData.z * 3.3)));
+      col = hueColor(mix(uHue[3], uHue[4], 0.35 + 0.75 * hash(aData.x * 5.1)));
+      col = mix(col, vec3(1.0), 0.18 * step(0.8, hash(aData.z * 3.3)));
       intensity = 3.2;
     } else {
       col = palette(t);
-      // outer right edge of the flaring mouth glows blue
+      // the outer right edge of the flaring mouth runs ahead to the rim's colour
       vec3 pr = p0 - funnelCenter(t, uTime);
       float right = smoothstep(0.2, 1.0, pr.x / max(funnelRadius(t), 0.01));
-      col = mix(col, vec3(0.1, 0.3, 1.0), right * smoothstep(0.62, 0.92, t));
+      col = mix(col, hueColor(uHue[4] + 14.0), right * smoothstep(0.62, 0.92, t));
       float hot = 1.0 - smoothstep(0.0, 0.06, t);
       intensity = 1.9 + 3.0 * hot;
       if (aKind > 0.5) intensity *= 0.8;
@@ -391,6 +394,7 @@ export class Tornado {
       uWake: { value: [0, 1, 2, 3].map(() => new THREE.Vector4(1e5, 1e5, 0, 0)) },
       uShock: { value: [0, 1].map(() => new THREE.Vector4(0, 0, 0, 0)) },
       uMouth: mouth,
+      uHue: hues,
     };
 
     this.material = new THREE.ShaderMaterial({
@@ -426,6 +430,7 @@ export class Tornado {
     this.group.rotation.x = TILT;
     this.group.add(this.mesh, this.halo, this.core);
     this._c = new THREE.Vector3();
+    this._rgb = [0, 0, 0];
   }
 
   setViewport(pixelsPerUnit, width, height, pixelRatio = 1) {
@@ -481,7 +486,8 @@ export class Tornado {
     const ch = 1 + 0.1 * h;
     this.core.material.color.setRGB(8 * ch, 7.5 * ch, 7 * ch);
     const hh = 1 + 0.4 * h;
-    this.halo.material.color.setRGB(1.3 * hh, 0.3 * hh, 0.45 * hh);
+    hueColor(hues.value[0] - 24, this._rgb);
+    this.halo.material.color.setRGB(1.3 * hh * this._rgb[0], 1.3 * hh * this._rgb[1], 1.3 * hh * this._rgb[2]);
     this.core.scale.setScalar(ts * 0.32 * flick * (1 + this.pulse * 0.6) * (1 + 0.3 * h));
     this.halo.scale.setScalar(ts * 1.1 * (1 + 0.1 * Math.sin(time * 3)) * (1 + this.pulse * 0.4) * (1 + 0.2 * h));
   }

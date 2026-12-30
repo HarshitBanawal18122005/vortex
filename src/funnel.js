@@ -43,19 +43,20 @@ export const glsl = /* glsl */ `
       (0.6 * t * t + cos(time * 0.27 + t * 2.0) * 0.3 * t) * m
     );
   }
-  vec3 palette(float t) {
-    vec3 c = vec3(1.0);                                                // white-hot tip
-    c = mix(c, vec3(1.0, 0.2, 0.55),  smoothstep(0.0, 0.035, t));     // pink
-    c = mix(c, vec3(1.0, 0.06, 0.05), smoothstep(0.035, 0.08, t));    // red
-    c = mix(c, vec3(1.0, 0.42, 0.0),  smoothstep(0.08, 0.14, t));     // orange
-    c = mix(c, vec3(1.0, 0.9, 0.0),   smoothstep(0.14, 0.24, t));     // yellow
-    c = mix(c, vec3(0.55, 1.0, 0.0),  smoothstep(0.24, 0.36, t));     // yellow-green
-    c = mix(c, vec3(0.05, 1.0, 0.12), smoothstep(0.36, 0.48, t));     // green
-    c = mix(c, vec3(0.0, 1.0, 0.6),   smoothstep(0.62, 0.74, t));     // green-cyan
-    c = mix(c, vec3(0.0, 0.85, 1.0),  smoothstep(0.74, 0.86, t));     // cyan
-    c = mix(c, vec3(0.1, 0.3, 1.0),   smoothstep(0.86, 1.0, t));      // blue
-    return c;
+  // living colours: one hue (degrees) per height stop, moved every frame by colors.js
+  uniform float uHue[5];
+  vec3 hueColor(float h) {
+    vec3 c = clamp(abs(mod(h / 60.0 + vec3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0);
+    c = c * c * (3.0 - 2.0 * c);
+    return mix(c, vec3(1.0), 0.04 + 0.16 * c.b * (1.0 - c.g));       // pure blue looks too dark on black
   }
+  float hueAt(float t) {
+    float h = mix(uHue[0], uHue[1], smoothstep(0.05, 0.19, t));
+    h = mix(h, uHue[2], smoothstep(0.17, 0.40, t));
+    h = mix(h, uHue[3], smoothstep(0.38, 0.68, t));
+    return mix(h, uHue[4], smoothstep(0.66, 1.0, t));
+  }
+  vec3 palette(float t) { return mix(vec3(1.0), hueColor(hueAt(t)), smoothstep(0.0, 0.05, t)); }   // white-hot tip
 `;
 
 export function funnelRadius(t) { return 0.04 + 0.3 * t + mouth.value * Math.pow(t, 1.6); }

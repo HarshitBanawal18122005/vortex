@@ -22,6 +22,7 @@ import { isPickerOpen, closePicker } from './ui/connect.js';
 import { icon, toast } from './ui/common.js';
 import { sound } from './sound.js';
 import { setupPWA } from './pwa.js';
+import { updateColors, setPhase } from './colors.js';
 import './style.css';
 
 const params = new URLSearchParams(location.search);
@@ -69,7 +70,7 @@ overlayScene.add(overlayGroup);
 const dust = new Dust({ count: isMobile ? 350 : 600 });
 overlayScene.add(dust.points);
 
-const wormhole = new Wormhole({ lines: isMobile ? 300 : 500 });
+const wormhole = new Wormhole({ count: isMobile ? 6000 : 11000 });
 const space = new Space({ count: isMobile ? 1500 : 2500 });
 voidScene.add(space.group, wormhole.group);
 
@@ -90,6 +91,15 @@ bloom.compositeMaterial.uniforms.bloomFactors.value = [1.0, 0.5, 0.2, 0.06, 0.0]
 let bloomQ = 0.5;
 const bloomSetSize = bloom.setSize.bind(bloom);
 bloom.setSize = (w, h) => bloomSetSize(Math.max(4, Math.round(w * bloomQ * 2)), Math.max(4, Math.round(h * bloomQ * 2)));
+// three's blur kernels stop at one sigma, which is nearly a box: at low resolution every
+// small light turned into a square. Kernels that really fall to zero stay round.
+[7, 9, 11, 13, 15].forEach((size, i) => {
+  const m = bloom.getSeperableBlurMaterial(size);
+  const sigma = size / 2.6;
+  m.uniforms.gaussianCoefficients.value = Array.from({ length: size }, (_, j) => Math.exp(-0.5 * (j / sigma) ** 2));
+  bloom.separableBlurMaterials[i].dispose();
+  bloom.separableBlurMaterials[i] = m;
+});
 const BLOOM = 1.1;
 if (!params.has('nobloom')) composer.addPass(bloom);
 const overlayPass = new RenderPass(overlayScene, camera);
@@ -163,6 +173,7 @@ function resize() {
   fov = -1;            // force the viewport refresh
   setFov(f0);
   wormhole.layout(vcam);
+  wormhole.setViewport(w * dpr, h * dpr, dpr);
 }
 window.addEventListener('resize', resize);
 resize();
@@ -586,9 +597,10 @@ function update(dt) {
       // cross-fade: both scenes render, the wormhole opens out of the tip's light
       showVortex = true;
       if (mt > DIVE - 0.8) { showVoid(); showVoidScene = true; }
-      tornado.fade = 1 - smooth(mt, DIVE - 0.45, DIVE);
-      wormhole.fade = smooth(mt, DIVE - 0.65, DIVE - 0.1);
-      wormhole.open = 0.55 * smooth(mt, DIVE - 0.65, DIVE);
+      tornado.fade = 1 - smooth(mt, DIVE - 0.4, DIVE);
+      wormhole.fade = smooth(mt, DIVE - 0.75, DIVE - 0.2);
+      wormhole.open = 0.9 * smooth(mt, DIVE - 0.75, DIVE);
+      wormhole.range = 0.34;                                       // the hot colours around the tip
       vcam.position.set(0, 0, 0);
       vcam.rotation.set(0, 0, pose.roll);
       setVoidFov(pose.fov);
@@ -607,6 +619,7 @@ function update(dt) {
       showVortex = false; showVoidScene = true;
       wormhole.fade = 1;
       wormhole.open = Math.min(1, wormhole.open + dt * 1.3);
+      wormhole.range = lerp(0.34, 1, smooth(mt, 0, 0.9));          // then the whole palette opens up
       if (mt > 0.5) wormhole.targetSpeed = 5;
       wormhole.fork = smooth(k, 0.45, 1.0);
       bloom.strength = BLOOM * (0.7 + 0.3 * settle);
@@ -715,11 +728,13 @@ function update(dt) {
       wormhole.fork = 0;
       wormhole.fade = ease(Math.min(1, k * 3));
       wormhole.open = easeOut(k);
+      wormhole.range = lerp(1, 0.34, smooth(k, 0.3, 1));
       wormhole.targetSpeed = 50;
       space.fade = Math.max(0, space.fade - dt * 2.5);
       vcam.position.set(0, 0, 0);
       vcam.rotation.set(0, 0, 1.1 * easeIn(k));     // meets the emerge's starting roll
       setVoidFov(lerp(62, 88, easeIn(k)));
+      bloom.strength = BLOOM * 0.7;
       if (k >= 1) {
         tornado.spin = 6; tornado.targetSpin = 1;
         setMode('emerge');
@@ -830,6 +845,7 @@ function applyQuality(level) {
   qLevel = level;
   const q = QUALITY[level];
   tornado.setActiveFraction(q.n);
+  wormhole.setActiveFraction(q.n);
   bloomQ = q.bloom;
   if (!fixedDpr) dpr = Math.max(0.6, baseDpr * q.dpr);
   resize();
@@ -903,9 +919,11 @@ function adaptQuality(raw) {
 // requestAnimationFrame runs at the display's refresh rate (120/144 Hz screens
 // included); there is no other frame cap. No per-particle JS, no allocations.
 const clock = new THREE.Clock();
+let fixedColors = null;      // debug: window.__vortex.colors(1.5) holds one moment of the colour cycle
 let paused = false;          // debug: window.__vortex.step() drives time instead
 function tick(dt) {
   time += dt;
+  if (fixedColors === null) updateColors(time); else setPhase(fixedColors);
   update(dt);
 
   if (showVortex) {
@@ -960,6 +978,7 @@ window.__vortex = {
     for (let i = 0; i < n; i++) tick(1 / fps);
     composer.render();
   },
+  colors(phase = null) { fixedColors = phase; },
   startDive, choose, goHome, enterMap, exitMap, mapView,
   mapDemo(n) { mapView.setDemo(n); },
 };
