@@ -1,10 +1,10 @@
 /* Vortex service worker — generated at build time (see vite.config.js). */
-const VERSION = 'myaiv8q6';
+const VERSION = 'myajgh2d';
 const CACHE = `idea-vortex-${VERSION}`;
 const PRECACHE = [
   "./",
   "./assets/index-BHHzKxhl.css",
-  "./assets/index-BbY8TXCq.js",
+  "./assets/index-CkoVKMc-.js",
   "./assets/layout.worker-C1aJZByD.js",
   "./manifest.json",
   "./icons/icon-192.png",

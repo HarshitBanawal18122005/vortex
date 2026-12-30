@@ -4,14 +4,16 @@
  * for a visible credit and a link to the source page, shown on the word sheet.
  */
 const API = 'https://freedictionaryapi.com/api/v1/entries';
+const CITATION = /^\W*(c\. ?)?\d{4}\b/;       // '1821, Author, Title', the source of a quote
 const RELATED = /^(synonym|antonym|hypernym|hyponym|holonym|meronym|coordinate term|near-synonym|related|see also|usage)[a-z ]*:/i;
 
 /** A short, plain example sentence, or ''. */
 function pickExample(sense, limit) {
   return (sense.examples || [])
     .concat((sense.quotes || []).map((q) => q.text || ''))
+    .flatMap((s) => s.split('\n'))            // several examples can share one text
     .map((s) => s.trim())
-    .find((s) => s && s.length <= limit && !s.includes('\n') && !RELATED.test(s)) || '';
+    .find((s) => s && s.length <= limit && !RELATED.test(s) && !CITATION.test(s)) || '';
 }
 
 /** How to say it: stress and Latin letters for Russian, IPA for English. */
