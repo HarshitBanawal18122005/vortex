@@ -1,6 +1,6 @@
 # Vortex
 
-Drop ideas into a neon 3D tornado, dive through a wormhole, and land in your
+Drop ideas into a neon 3D tornado whose colours never stop changing, dive through a wormhole, and land in your
 **Ideas** space or your encrypted **Learning Vault**. Vite + vanilla JS + Three.js,
 offline-first PWA, everything stored on-device in IndexedDB.
 
@@ -22,13 +22,16 @@ quality level), `?dpr=1` (fix resolution), `?n=8000` (streak count), `?nobloom`.
    The tornado grows slightly brighter and larger as ideas accumulate.
    Cursor / finger: streaks are pushed away around it (~120 px) and spring back;
    fast moves drag a swirl through the funnel; a click / tap sends a shockwave
-   (a bright ring ripples out, streaks scatter and reform); resting on the tip
-   spins the tornado a little faster and brightens the core.
+   (a bright ring ripples out, streaks scatter and reform); resting on the base
+   spins the tornado a little faster and brightens it.
+   The base is thick and turns around an invisible black ball, with a tilted
+   ring of streaks and twinkling sparkles beside it.
 2. **Wormhole**: *Enter* (~2.5 s, no flash or blank frame): the vortex spins up,
    the camera swoops over the mouth and plunges down the funnel, the walls
    stream past as speed lines (motion blur from the camera's velocity), with a
-   little shake and a widening FOV; the tip's light then opens into a twisting
-   rainbow tunnel (both scenes render during the cross-fade), which forks into two portals:
+   little shake and a widening FOV; the black ball fills the view like a black
+   hole and a tunnel of fine streaks, in the tornado's current colours, opens
+   inside it (both scenes render during the cross-fade). It forks into two portals:
    **Ideas** (cyan) and **Learning Vault** (amber). Tap a portal or label, or use
    ←/→ (or 1/2). Esc goes back.
 3. **Ideas**: floating glowing cards, colour-matched to their orbit in the
@@ -78,7 +81,10 @@ tunnel to the tornado.
 
 - Every tornado particle is a tapered, hair-thin ribbon of 12 segments,
   computed entirely in the vertex shader (`src/tornado.js`); 24k streaks on a
-  laptop, 12k on a phone. Kinds: fibres (with subtle bundles), mouth rim, tip sparks.
+  laptop, 12k on a phone. Kinds: fibres (with subtle bundles), mouth rim, base ring.
+- Living colours (`src/colors.js`): six looks of five hues, 8 seconds each, in a
+  48-second loop. A change starts at the mouth and flows down to the base; hues
+  only move forward round the colour wheel, so blends never turn muddy.
 - Interaction is also done in the vertex shader: the pointer position, the
   repulsion spring, the last 4 wake points (position + decaying velocity) and
   2 shockwaves (centre, age) are uniforms (`src/interact.js` keeps them up to
@@ -147,7 +153,9 @@ src/
   comets.js        stored ideas orbiting inside the funnel
   flight.js        fly-in animation for a newly dropped idea
   funnel.js        shared funnel math + palette (GLSL and JS)
-  wormhole.js      tunnel, speed lines, fork portals
+  colors.js        the colour loop
+  sparkles.js      twinkling stars around the base
+  wormhole.js      streak tunnel, fork portals
   space.js         starfield behind the Ideas/Vault screens
   ideas.js         ideas store
   links.js         connections (plain idea links + encrypted vault links)

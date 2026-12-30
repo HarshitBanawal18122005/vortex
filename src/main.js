@@ -799,6 +799,7 @@ function update(dt) {
     // in the tunnel the labels sit at the fork's resting view (no per-frame
     // restyling while the camera wobbles); at the fork they follow the parallax
     const lc = mode === 'fork' ? vcam : labelCam;
+    lc.updateMatrixWorld();
     for (let i = 0; i < wormhole.portals.length; i++) {
       const p = wormhole.portals[i];
       tmpV.copy(p.mesh.position).add(tmpTarget.set(0, -1.3 * p.baseScale, 0)).project(lc);
